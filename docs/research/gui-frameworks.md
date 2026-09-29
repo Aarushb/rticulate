@@ -2,6 +2,8 @@
 
 Date: 2026-09-29. Researcher: read-only subagent; primary sources fetched live from vendor docs, GitHub APIs/issues, and Chromium/Microsoft documentation. Evidence labels used throughout:
 
+> **REVISION, same day, after owner challenge.** The project owner flagged that this report omitted **wxDragon** (github.com/AllenDang/wxDragon), a maintained Rust binding to wxWidgets. That omission was a search miss (the brief said "wxRust"; only that dead project name was searched), and the conclusion "no maintained, production-grade wxRust binding" in section 2.6 is wrong as a statement about the Rust-wx ecosystem. Two follow-up reports fix this: [wx-dragon.md](wx-dragon.md) (deep dive: active, bundles wx 3.3.3, wxAccessible bound, built by and for accessibility-community developers, existence proof in Paperback) and [native-vs-bridge-a11y.md](native-vs-bridge-a11y.md) (control-by-control analysis of wx native widgets vs Qt's accessibility bridge). Consequences for this report's ranking: wxDragon enters as a co-finalist with Qt/PySide6, decided by a hands-on bake-off rather than this table; the "wx custom widgets are dead to UIA clients" phrasing is corrected (UIA clients see them through the lossy MSAA-to-UIA proxy, no Grid/Table patterns); wxGrid accessibility landed in 3.3.0 (June 2025), not "3.3.1+"; and the source correction supersedes the per-section verdicts below wherever they conflict.
+
 - **[VERIFIED]**: read this session from a primary source (URL given).
 - **[INFERENCE]**: my conclusion from verified facts; labeled as such.
 - **[UNCERTAIN]**: prior knowledge or community report that I could not confirm this session.
