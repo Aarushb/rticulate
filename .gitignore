@@ -1,0 +1,38 @@
+# Local-only agent directives. Never stage, commit, or force-add this file.
+AGENT-CORE-DIRECTIVES.MD
+
+# --- OS junk ---
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Logs and temp files ---
+*.log
+*.tmp
+*.bak
+*.swp
+
+# --- Secrets ---
+.env
+.env.*
+
+# --- Dependencies and build artifacts (refined as the stack lands) ---
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+dist/
+build/
+out/
+target/
+*.egg-info/
+.coverage
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- Editors ---
+.idea/
+.vscode/
