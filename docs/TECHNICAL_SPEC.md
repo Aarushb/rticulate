@@ -6,34 +6,61 @@ Status: **DRAFT v0.1**, prepared for the planning gate review on 2026-09-29, com
 
 ## 1. Stack decision
 
+**The GUI framework and language are decided by the M0 bake-off between two finalists: wxDragon (Rust + wxWidgets 3.3.x) and PySide6 (Python + Qt 6).** Everything below the GUI is fixed regardless of which wins:
+
 | Layer | Choice | Why this and not the alternatives |
 |---|---|---|
-| GUI framework | **Qt 6 via PySide6** | Only cross-platform toolkit with a verified native UIA implementation on Windows exposing Grid, Table, GridItem, and TableItem providers (read from qtbase source, `src/plugins/platforms/windows/uiautomation/`), which is the exact contract NVDA and JAWS use for cell-by-cell grid navigation with headers. First-class mnemonics and accelerators, model/view `QTableView` for the data grid, `QScintilla` for the syntax editor, `QAccessibleAnnouncementEvent` (Qt 6.8+) for in-app announcements. License LGPLv3, workable for an open MIT app with compliance duties (section 9). |
-| Language | **Python 3.12+** | Follows from the framework (PySide6 is its idiomatic binding) and is explicitly justified against the owner's performance concerns in section 1.1. Managed with `uv` per project convention. |
 | Statistics engine | **R 4.x as an external persistent worker process** | Only option covering the full procedure list without gaps (two-way repeated-measures and mixed ANOVA with sphericity corrections, Games-Howell, logistic diagnostics, reliability), verified package by package in research/stats-engine.md section 10. Generated syntax is real R, which transfers to coursework. User-installed R over stdin/stdout is mere aggregation per the FSF GPL FAQ, so the app stays MIT. |
-| Engine protocol | **Line-delimited JSON over the worker's stdin/stdout**; Arrow IPC (Feather) files for data + JSON metadata sidecar; CSV fallback during early development | No socket server or client library in the critical path (Rserve stays an upgrade path; the message schema is transport-agnostic). Stateless Rscript mode remains available so the whole analysis layer is CI-testable without a GUI. |
-| Screen reader speech | **Prism via the `prismatoid` PyPI package** (official Python binding, wheels for Win/mac/Linux), UIA Notification and NVDA controller client paths preserved as independent fallbacks | The directives' default, and the research confirms it fits: C++23 core with a plain C API, MPL-2.0, active (v0.18.2, August 2026), 20+ backends. Wrapped behind one internal module because it is 0.x software. |
-| Plots | **ggplot2 to SVG (svglite) + PNG** in the worker; every plot also returns a structured description object and its plotted values as a table | Same pipeline JASP standardized on; SVG keeps text as text for tactile/embossing export (Godfrey and Murrell 2016). |
-| Testing | **pytest** (engine golden files, protocol, speech policy), **pywinauto in UIA mode** (live accessibility-tree assertions against the running app), Accessibility Insights for manual verification | Matches the directives' testing requirements: drive the platform accessibility tree directly rather than reasoning about it. |
-| Packaging | **PyInstaller** (onedir), Windows installer via Inno Setup or WiX; R detection via registry + first-run wizard | section 9. |
+| Engine protocol | **Line-delimited JSON over the worker's stdin/stdout**; Arrow IPC (Feather) files for data + JSON metadata sidecar; CSV fallback during early development | No socket server or client library in the critical path (Rserve stays an upgrade path; the message schema is transport-agnostic and language-agnostic, which is what makes the GUI bake-off safe). Stateless Rscript mode remains available so the whole analysis layer is CI-testable without a GUI. |
+| Screen reader speech | **Prism**, via the `prismer` crate on the Rust path or the `prismatoid` PyPI package on the Python path (both official bindings); UIA Notification and NVDA controller client paths preserved as independent fallbacks | The directives' default, confirmed by research: C++23 core with a plain C API, MPL-2.0, active (v0.18.2, August 2026), 20+ backends. The wxDragon ecosystem even ships a purpose-built `live-region` crate for screen reader output in wxDragon apps. Wrapped behind one internal module because Prism is 0.x software. |
+| Plots | **ggplot2 to SVG (svglite) + PNG** in the worker; every plot also returns a structured description object and its plotted values as a table | Same pipeline JASP standardized on; SVG keeps text as text for tactile/embossing export (Godfrey and Murrell 2016). Rendered via each GUI's custom-drawing surface (wx DCs, with a `plotters-wxdragon` backend crate existing; QPainter or matplotlib on the Qt path). |
+| Testing | **pytest** (engine golden files, protocol, speech policy), **pywinauto in UIA mode** (live accessibility-tree assertions against the running app), Accessibility Insights for manual verification | Matches the directives' testing requirements: drive the platform accessibility tree directly rather than reasoning about it. pywinauto drives both finalist stacks equally, since both expose MSAA/UIA trees on Windows. |
+| Packaging | Rust path: **static single exe** (wxWidgets and libwxdragon link statically; Paperback ships a ~10 MB signed installer on this exact stack). Python path: **PyInstaller** onedir plus installer. R detection via registry + first-run wizard either way | section 9. |
 
-### 1.1 Why Python, given the owner's stated concerns
+### 1.1 The GUI bake-off: wxDragon vs PySide6
 
-The owner flagged Python for slow runtime, weak binary packaging, and low-level interactions needing workarounds, and asked for strong justification if chosen. Here it is:
+The project owner challenged the first draft's dismissal of the Rust-plus-wx path, correctly: wxDragon had been missed by a search error, and a fair reading of the evidence promotes it. The decision now rests on a measurable question, and the two finalists' risk profiles are near-perfect mirrors.
+
+**Why wxDragon leads the bake-off:**
+
+1. **Standard controls get Microsoft's own accessibility implementations.** wx's buttons, text controls, combos, list boxes, trees, list views, notebook tabs, and menus are real Win32/common controls (`BUTTON`, `EDIT`, `COMBOBOX`, `LISTBOX`, `SysTreeView32`, `SysListView32`, `SysTabControl32`, native menus; verified in wxWidgets MSW sources). The screen reader talks to code Microsoft maintains, which NVDA, JAWS, and Narrator have tuned against for decades. Audacity is the track record: years of real blind use, native parts fine, gaps concentrated in custom-drawn parts.
+2. **The binding is developed by our user population.** wxDragon's accessibility layer was built by Quin Gillespie (trypsynth, completely blind developer at Pneuma Solutions, author of the Prism Rust binding) and Leonard de Ruijter (NVDA Council member): the wxAccessible bridge, per-widget accessibility label/description/value setters, VoiceOver helpers, and correctness fixes to the accessible callbacks. Paperback (paperback.dev), an accessibility-first ebook reader on wxDragon by the same developer, ships as a signed ~10 MB static installer advertising full screen reader accessibility. That is an existence proof no other Rust GUI stack has.
+3. **Packaging and licensing fit the owner's requirements directly**: static single-exe distribution with no runtime dependency story, wxWidgets' permissive license (no LGPL compliance program), no Python runtime to freeze.
+4. **It bundles wxWidgets 3.3.3**, which includes the wxGrid accessibility work (landed 3.3.0, June 2025, tuned against JAWS and NVDA behavior) and the wxStyledTextCtrl screen reader support (3.3.2).
+
+**wxDragon's specific risks (the bake-off's test list):**
+
+1. **The 100k-row editable grid.** wxGrid is custom-drawn, its accessibility is MSAA-only (no UIA Table/Grid patterns; UIA clients see it through the lossy MSAA-to-UIA proxy), and wxDragon does not yet bind wxGridTableBase, so a large virtual grid would ride the default string table. Prototype first; if unusable, mitigation options are wxDataViewListCtrl virtual mode (bound, demoed) or contributing the GridTableBase binding upstream (the project merges community PRs same-day).
+2. **No wxAcceleratorTable binding** (menu mnemonics and `on_char_hook` cover most of the need; dialog-level accelerators need a workaround).
+3. **wxStyledTextCtrl is behind a non-default cargo feature**, and its accessibility works via the Scintilla classname trick: NVDA and JAWS apply their own Scintilla drivers; Narrator is weak there.
+4. **0.x churn and bus factor** (breaking changes in recent releases; lead maintainer carries 52% of commits, mitigated by the accessibility community's ecosystem lock-in).
+
+**Why PySide6 is the runner-up and stays fully alive:**
+
+1. **The grid and editor semantics are more modern today.** Qt's Windows UIA plugin (verified in qtbase source) exposes Grid, Table, GridItem, TableItem, and Text providers on standard item views; `QAbstractTableModel` is virtualized by design, so 100k rows is the framework's happy path rather than a stress test.
+2. **Mature bindings and tooling**: QScintilla, QAccessibleAnnouncementEvent (6.8+), pywinauto testing symmetry.
+3. It remains the fallback if wxDragon's grid fails its test, and the costs that made it the original #1 recommendation are unchanged: LGPLv3 compliance duties, 100 to 200 MB frozen bundles, and an accessibility story that trusts Qt's bridge everywhere rather than the OS for native controls.
+
+**The claim that triggered this re-ranking, resolved with evidence** (full analysis: research/native-vs-bridge-a11y.md): the owner's architecture was right that a native-widget UI leaves Prism nothing to do except non-focus and background events. The correction: Qt's bridge also announces focused-control state changes (toggle, selection, value) automatically with zero app code, proven by JASP's 2026 UIA-event performance fix, so the Prism set is essentially identical in both stacks; and the labeling burden is materially equal, since NVDA's guiHelper exists precisely because wx requires explicit label association too. The real difference concentrates exactly where the product's risk sits: custom-drawn widgets (the data grid, the code editor), where wx is MSAA-only and young while Qt ships UIA Table/Grid patterns today. The bake-off measures that difference directly instead of guessing at it.
+
+### 1.1.1 The Python justification, retained for the Qt path
+
+The owner flagged Python's runtime performance, binary packaging, and low-level interaction story, and asked for strong justification if chosen:
 
 1. **The app's numerics are not in Python.** All computation happens in the R worker. Python is UI plumbing and protocol marshaling; its interpreter speed is irrelevant to analysis performance, and the UI thread does event handling, which Qt does in C++ regardless.
-2. **Screen reader interop is not Python code.** Native widget announcements come from Qt's UIA provider layer, written in C++ and talking to the OS directly. The Python-level a11y work is labeling and structure, which is toolkit work in any language. The one direct-IPC dependency, Prism, ships official Python wheels, so no FFI workaround is needed.
-3. **Packaging weight is the real cost and it is bounded.** PyInstaller + PySide6 produces a 100 to 200 MB onedir bundle with slower startup than a Rust binary. For a desktop statistics application this is an acceptable trade; it is the price of the strongest cross-platform UIA story. If a future rewrite ever wants Rust, the protocol boundary is the seam: the R worker contract and message schema survive a GUI rewrite intact.
-4. **The testing stack aligns.** pywinauto (Python, UIA) is the directives' named tool for driving Windows accessibility trees; testing the app with the ecosystem it is written in removes a whole class of harness friction.
+2. **Screen reader interop is not Python code.** Focused-widget announcements come from Qt's C++ UIA provider layer; the Python-level a11y work is labeling and structure. The one direct-IPC dependency, Prism, ships official Python wheels.
+3. **Packaging weight is the real cost and it is bounded**: 100 to 200 MB and slower startup, accepted only if Qt wins the bake-off on a11y evidence.
+4. **The testing stack aligns** (pywinauto is Python).
 
-The owner's original instinct, Rust plus wxWidgets, was checked seriously and does not survive contact with the evidence: wxWidgets' entire Windows accessibility path is legacy MSAA (a maintainer confirmed in the wxGrid PR that UIA was never implemented; a UIA client sees wxGrid as completely dead), there is no maintained wxRust binding, iced has zero merged accessibility, egui lacks Windows mnemonics entirely (open issue #429) and its table widget is read-only with no proven screen reader story, and Slint carries license friction plus open NVDA focus and latency bugs. Go is roles-only (Fyne 2.8) or nothing (Gio) on Windows. Details and scores: research/gui-frameworks.md.
+If wxDragon wins, none of this applies; the Rust path eliminates the packaging concern entirely and `prismer` covers speech.
 
 ### 1.2 Rejected, with reasons preserved
 
-- **wxPython 4.3 / wxWidgets 3.3**: runner-up. wxGrid a11y was genuinely tuned against JAWS and NVDA behavior, and NVDA itself is wxPython. Lost on the MSAA-only path (Narrator's UIA view sees nothing), the weeks-old 4.3.x bindings, and no native announcement API. Revisited if the Qt spike fails.
-- **.NET 8 WPF**: objectively the strongest Windows grid a11y (UIA-native `DataGridAutomationPeer` with `ITableProvider`). Lost on being Windows-only; the PRD's macOS/Linux commitment is real. Becomes the fallback GUI if both cross-platform options fail their spikes.
+- **wxPython 4.3 / wxWidgets 3.3**: the same wxWidgets foundation as wxDragon but through Python bindings. Lost to wxDragon on packaging (PyInstaller plus wx DLLs versus one static exe), on the freshness of the 4.3.x bindings (first release wrapping wx 3.3.x shipped July 2026), and on the a11y community's center of gravity, which is demonstrably in the wxDragon ecosystem (Paperback, live-region, prismer's author). If the GUI lands on Python, revisit wxPython against PySide6 under the same bake-off checklist.
+- **.NET 8 WPF**: objectively the strongest Windows grid a11y (UIA-native `DataGridAutomationPeer` with `ITableProvider`). Lost on being Windows-only; the PRD's macOS/Linux commitment is real. Becomes the deep fallback if both finalists fail their tests.
 - **Tauri v2 + ARIA web UI**: web-class a11y and the best raw grid UX, but two shell-level NVDA-breaking regressions in its tracker (one fixed with feature flags in 2026, one open) and JS-only menus with no native mnemonics. The web path's structural advantage (NVDA's web table support) does not outweigh shell risk for an app whose product promise is reliability under screen readers.
 - **Electron**: same content-layer story as Tauri with a heavier shell; no advantage over Tauri on a11y, worse on resources.
+- **Rust GUI stacks other than wxDragon** (egui, iced, Slint, gtk4-rs) and **Go** (Fyne, Gio): unchanged verdicts from research/gui-frameworks.md. iced has no merged accessibility; egui lacks Windows mnemonics (open issue #429) and has no proven grid story; Slint carries license friction and open NVDA focus/latency bugs; Fyne is roles-only on Windows; Gio shows no evidence of support. None of these has wxDragon's accessibility-community development, native-widget foundation, or shipped a11y existence proof.
 - **Python in-process stats (numpy/scipy/pandas/statsmodels/Pingouin)** as the engine: verified gaps land exactly on the graduate surface (Pingouin mixed ANOVA is one within x one between factor only; statsmodels `AnovaRM` lacks sphericity corrections and between effects; logistic diagnostics need hand assembly), and statsmodels/Pingouin idiom does not transfer to R-taught coursework. research/stats-engine.md section 5.
 - **Pure Rust engine (statrs)**: distributions and a few tests only; ANOVA, regression, post hoc, reliability all hand-built. Reimplementing statistics is the correctness risk this project exists to avoid.
 - **PSPP as engine**: no stable embedding API, structured output limited to document formats. Revisited only as an SPSS-syntax exporter.
@@ -44,7 +71,8 @@ The owner's original instinct, Rust plus wxWidgets, was checked seriously and do
 
 ```
 +------------------------------------------------------------+
-|  stataccess GUI process (Python + PySide6)                  |
+|  stataccess GUI process                                      |
+|  (wxDragon/Rust or PySide6/Python, per the M0 bake-off)      |
 |                                                             |
 |  Main window                                                |
 |   Data view      Analyses        Output view    Syntax view |
@@ -108,7 +136,7 @@ stataccess/
                       what must never speak)
 ```
 
-Python environment is uv-managed (`uv venv`, `uv pip install`); R package versions pinned in `r/worker/DESCRIPTION`-style renv lockfile. No global installs, per project directives.
+Python environment is uv-managed (`uv venv`, `uv pip install`); the Rust path is a cargo workspace with the same module boundaries and zero external installs beyond crates. R package versions pinned in `r/worker/DESCRIPTION`-style renv lockfile. No global installs, per project directives. The layout above is drawn for the Python path; the Rust path mirrors it one-to-one (`src/` becomes the workspace crates: `app`, `ui`, `engine`, `analyses`, `speech`).
 
 ## 3. Data model
 
@@ -145,8 +173,8 @@ Error codes are a closed set (`E_VAR_TYPE`, `E_MISSING_PACKAGE`, `E_CONVERGENCE`
 
 ### 5.1 Structure (the native layer; this is 90 percent of the product's accessibility)
 
-- **DialogBuilder** (Python class, the guiHelper translation): every control is created with an explicit label association (`QLabel` + `setBuddy`, or in-widget text for checkboxes/radio buttons); reading-order construction so creation order equals tab order equals visual order; standard dismissal row (OK default, Cancel, plus Apply and Reset where meaningful) in the same place every dialog; list/tree/table views get a heading label above and absorb the dialog's resize space; no control is ever created without a name, enforced by the UIA walk test.
-- **The data grid**: `QTableView` + `QAbstractTableModel` with header data set for both axes, so Qt's UIA Table/Grid providers expose real header relationships. Editable cells use Qt's in-place editors. This is the M0 spike's subject (section 8).
+- **DialogBuilder** (one class per GUI path; the guiHelper translation): every control is created with an explicit label association. Neither finalist auto-pairs sibling static text with its control (verified in research/native-vs-bridge-a11y.md section 4: NVDA's guiHelper exists because wx requires it, and Qt's `QLabel::setBuddy` is mnemonic-only, so Qt apps use `accessibleName`). On the wxDragon path that means `set_accessibility_label`/`set_accessibility_description` (wxDragon PR #158) plus layout helpers; on the Qt path, `accessibleName`/`accessibleDescription`. Reading-order construction so creation order equals tab order equals visual order; standard dismissal row (OK default, Cancel, plus Apply and Reset where meaningful) in the same place every dialog; list/tree/table views get a heading label above and absorb the dialog's resize space; no control is ever created without a name, enforced by the UIA walk test.
+- **The data grid**: editable data lives in wxGrid (wxDragon path) or `QTableView` + `QAbstractTableModel` (Qt path); read-only output tables may use different widgets per path, chosen in M0 by accessibility evidence: native `wxListCtrl` virtual report mode (a real SysListView32, so Microsoft's own MSAA implementation, with NVDA's dedicated `sysListView32` support) versus the same `QTableView` model/view. This is the M0 bake-off's central measurement (section 8).
 - **Keyboard map**: menu mnemonics (`&`), accelerators for every frequent action, jump-to-pane shortcuts (e.g., Ctrl+1..4 for the four regions), F1 opens the shortcut reference dialog, which is the single place navigation instructions exist. No spoken or on-screen repeated instructions anywhere.
 - **Focus**: dialogs open focus on the first interactive control; results landing never move focus; Escape and Enter behave per platform convention everywhere.
 - **Event-traffic budget**: dialog construction batches widget creation (the JASP lesson: per-field UIA events on automation-heavy machines froze the app for tens of seconds); large trees are virtualized; the UIA walk test runs with Accessibility Insights attached to catch event storms.
@@ -180,7 +208,7 @@ Completion announcements follow the research format: what finished, headline out
 
 ## 6. Syntax mode
 
-- QScintilla editor pane: run line or selection (Ctrl+R convention inherited from R Commander), send as `eval`, output captured into the Output pane flagged as user code.
+- Syntax editor pane (QScintilla on the Qt path; wxStyledTextCtrl on the wx path; plain text control as the known-good fallback on either): run line or selection (Ctrl+R convention inherited from R Commander), send as `eval`, output captured into the Output pane flagged as user code.
 - Per-result code panes show the worker-generated call for that result, copyable, and "send to syntax pane" as an editable starting point (the SPSS Paste affordance, where R Commander's always-on script meets a modern results view).
 - Command history pane with re-run.
 - The editor's a11y (caret and selection announcement) is part of the M0 spike matrix; QScintilla vs wxStyledTextCtrl vs a plain `QPlainTextEdit` fallback is compared under NVDA (plain QPlainTextEdit is the known-good fallback since it is a standard Qt text widget).
@@ -199,7 +227,7 @@ The testing phase deploys the actual app (installed build, not just dev mode), d
 
 ## 8. Milestones
 
-- **M0, spike (gates everything)**: PySide6 app with a 100k-row QTableView (editable, headers, frozen row), a QScintilla pane, and one dialog built via DialogBuilder. Walk it with NVDA, Narrator, and JAWS demo: header announcements, editing, caret behavior, event traffic under Accessibility Insights. Also spike `prismatoid` (import, backend selection, speak/braille, thread rules). Decision gate: proceed with Qt, or fall back to wxPython/WPF per section 1.2. Timeboxed one week.
+- **M0, bake-off (gates everything)**: build the same small prototype twice, once per finalist, and measure. Each prototype: an editable 100k-row grid with row/column headers (wxGrid on the Rust path, `QTableView` on the Qt path), a read-only results table (virtual `wxListCtrl` report mode versus `QTableView`), a code editor pane (wxStyledTextCtrl with the `stc` feature, versus QScintilla and plain `QPlainTextEdit` as a third option), and one dialog with labeled controls built via DialogBuilder. Walk both with NVDA and Narrator (JAWS demo when available) and Accessibility Insights: header announcements during arrow-key navigation, cell-edit announcement, caret and selection reading in the editor, event traffic (the JASP freeze class), memory and fill time at 100k rows. Also smoke-test speech on each path (`prismer` plus wxDragon's `live-region` crate; `prismatoid`). **Kill criteria**: if a finalist's grid is unusable at scale or its announcements fail under NVDA, it is eliminated and the other wins by default; if both pass, the decision weighs the secondary criteria (packaging, licensing burden, editor behavior, velocity) with the owner's preference as tiebreaker. Timeboxed: one to two weeks, timeboxed hard, because the runner-up is fully specified and not a restart.
 - **M1, engine core**: R worker skeleton, protocol loop, `init`/`load_data`/`eval`, golden-file harness, crash-restart supervision.
 - **M2, data**: CSV/TSV import, data grid UI, variable view, transform operations with syntax emission.
 - **M3, first analyses end to end**: descriptives, t-tests, one-way ANOVA, correlation, chi-square; Output pane with result blocks, accessible tables, spoken summaries, progress and completion announcements.
@@ -211,9 +239,10 @@ The testing phase deploys the actual app (installed build, not just dev mode), d
 ## 9. Packaging, install, licensing
 
 - **R detection order**: HKLM/HKCU `Software\R-core\R` registry keys (documented in the R for Windows FAQ), then PATH, then standard install paths. Absent R: the first-run wizard offers to download and run the official CRAN installer, then installs our pinned package set from a CRAN snapshot (poset compiled binaries). We never redistribute R ourselves, keeping the MIT license clean (mere aggregation).
-- **LGPLv3 compliance checklist for Qt/PySide6** (owned from day one, executed at M6): include Qt license text and notices; offer corresponding Qt source (point to official sources with version pins); document relinking instructions; keep the app's own code MIT; no static linking of Qt.
-- **Prism**: pin `prismatoid` versions; vendored fallback path documented (UIA Notification via comtypes, NVDA controller client) so a Prism breakage never removes announcements.
-- **Installer budget**: 100 to 200 MB app bundle accepted; R installed separately by wizard (about 80 MB plus packages). Documented in-system requirements.
+- **Rust path packaging (wxDragon wins)**: everything links statically (wxWidgets `wxBUILD_SHARED OFF`, libwxdragon static), producing a single self-contained exe with no wx DLLs; embed the Common Controls v6 / PerMonitorV2 / UTF-8 manifest as wxDragon's README documents (Paperback's ~10 MB signed installer is the reference implementation). No LGPL obligations; the wxWidgets license and Apache-2.0 binding are permissive. CI caches the wxWidgets build via `WXWIDGETS_DIR`/`WXWIDGETS_BUILD_DIR`; the first uncompared build compiles wxWidgets from source (the README's "prebuilt libraries" claim is stale).
+- **Python path packaging (PySide6 wins)**: PyInstaller onedir, installer via Inno Setup or WiX, 100 to 200 MB accepted at M0 as the price of winning the bake-off. **LGPLv3 compliance checklist** (owned from day one, executed at M6): include Qt license text and notices; offer corresponding Qt source (point to official sources with version pins); document relinking instructions; keep the app's own code MIT; no static linking of Qt.
+- **Prism**: pin binding versions (`prismer` or `prismatoid`); vendored fallback path documented (UIA Notification via comtypes, NVDA controller client) so a Prism breakage never removes announcements.
+- **Installer budget**: Rust path targets a single-digit-MB exe plus the R wizard; Python path 100 to 200 MB; R installed separately either way (about 80 MB plus packages). Documented in system requirements.
 
 ## 10. Open implementation questions (non-blocking; resolved during M0/M1)
 
