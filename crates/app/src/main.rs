@@ -1,1 +1,443 @@
-fn main() { println!("stataccess"); }
+//! stataccess main window: the wx shell wired to the R worker engine.
+//!
+//! Four regions per the PRD: the data grid, the statistics menus, the
+//! results pane (HTML in an embedded web view), and the syntax editor.
+//! Engine calls run on a background thread (worker_host) and land in the
+//! UI through a timer pump, so the interface never blocks on R.
+
+mod worker_host;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use engine::protocol::{DatasetInfo, ResultBlock};
+use wxdragon::prelude::*;
+use wxdragon::widgets::{WebView, WebViewBackend};
+
+use worker_host::{Cmd, EngineHost, UiEvent};
+
+const ID_OPEN: i32 = 3001;
+const ID_EXIT: i32 = 3002;
+const ID_TTEST: i32 = 3003;
+const ID_SHORTCUTS: i32 = 3004;
+
+struct AppState {
+    host: EngineHost,
+    dataset: Mutex<Option<DatasetInfo>>,
+    csv_path: Mutex<Option<PathBuf>>,
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn results_shell() -> String {
+    String::from(
+        r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Results</title>
+<style>
+ body { font-family: sans-serif; margin: 1em; }
+ table { border-collapse: collapse; margin: 1em 0; }
+ caption { font-weight: bold; text-align: left; padding: 0.3em 0; }
+ th, td { border: 1px solid #888; padding: 0.25em 0.6em; text-align: right; }
+ th { background: #eee; }
+ h1 { font-size: 1.3em; }
+ h2:focus, p:focus { outline: 2px solid #06c; }
+ .summary { font-weight: bold; }
+ .note-info { color: #333; }
+ .note-warning { color: #8a6d00; }
+ .note-error { color: #a00; font-weight: bold; }
+</style></head>
+<body>
+<h1 id="results-top" tabindex="-1">Results</h1>
+<div id="results"></div>
+</body></html>"#,
+    )
+}
+
+/// Render result blocks as accessible HTML: real tables with captions and
+/// scoped headers (screen reader table navigation), notes as leveled
+/// paragraphs, the spoken summary first.
+fn blocks_to_html(blocks: &[ResultBlock], summary: &str) -> String {
+    let mut html = String::new();
+    if !summary.is_empty() {
+        html.push_str(&format!(
+            "<p class=\"summary\" tabindex=\"-1\">{}</p>\n",
+            esc(summary)
+        ));
+    }
+    for block in blocks {
+        match block {
+            ResultBlock::Table {
+                title,
+                columns,
+                rows,
+            } => {
+                html.push_str("<table>\n");
+                html.push_str(&format!("<caption>{}</caption>\n", esc(title)));
+                html.push_str("<tr>");
+                for c in columns {
+                    html.push_str(&format!("<th scope=\"col\">{}</th>", esc(&c.label)));
+                }
+                html.push_str("</tr>\n");
+                for row in rows {
+                    html.push_str("<tr>");
+                    for cell in row {
+                        let text = match cell {
+                            serde_json::Value::String(s) => s.clone(),
+                            other => other.to_string(),
+                        };
+                        html.push_str(&format!("<td>{}</td>", esc(&text)));
+                    }
+                    html.push_str("</tr>\n");
+                }
+                html.push_str("</table>\n");
+            }
+            ResultBlock::Note { level, text } => {
+                html.push_str(&format!(
+                    "<p class=\"note-{level}\" tabindex=\"-1\">{}</p>\n",
+                    esc(text)
+                ));
+            }
+            ResultBlock::Plot { title, .. } => {
+                html.push_str(&format!(
+                    "<p tabindex=\"-1\">[plot: {} — plot descriptions land in M5]</p>\n",
+                    esc(title)
+                ));
+            }
+        }
+    }
+    html
+}
+
+fn main() {
+    SystemOptions::set_option_by_int("msw.no-manifest-check", 1);
+    let _ = wxdragon::main(|_| {
+        let frame = Frame::builder()
+            .with_title("stataccess")
+            .with_size(Size::new(1280, 860))
+            .build();
+        frame.create_status_bar(1, 0, -1, "statusbar");
+        frame.set_status_text("Starting engine...", 0);
+
+        let state = Arc::new(AppState {
+            host: EngineHost::start(),
+            dataset: Mutex::new(None),
+            csv_path: Mutex::new(None),
+        });
+
+        let panel = Panel::builder(&frame).build();
+        let sizer = BoxSizer::builder(Orientation::Vertical).build();
+
+        // --- Data grid (the editing surface; native, MSAA-announced) ----
+        let grid = Grid::builder(&panel).build();
+        grid.create_grid(1, 1, GridSelectionMode::Cells);
+        grid.set_col_label_value(0, "value");
+        grid.set_row_label_value(0, "1");
+
+        // --- Results pane (HTML in an embedded web view; Edge only) ----
+        let webview = if WebView::is_backend_available(WebViewBackend::Edge) {
+            let wv = WebView::builder(&panel)
+                .with_backend(WebViewBackend::Edge)
+                .build();
+            wv.enable_browser_accelerator_keys(false);
+            wv.set_page(&results_shell(), "");
+            Some(wv)
+        } else {
+            None
+        };
+
+        // --- Syntax editor --------------------------------------------
+        let editor = StyledTextCtrl::builder(&panel).build();
+        editor.set_text("# Generated code appears here as analyses run.\n");
+
+        sizer.add(&grid, 3, SizerFlag::Expand | SizerFlag::All, 4);
+        if let Some(ref wv) = webview {
+            sizer.add(wv, 2, SizerFlag::Expand | SizerFlag::All, 4);
+        }
+        sizer.add(&editor, 0, SizerFlag::Expand | SizerFlag::All, 4);
+        panel.set_sizer(sizer, true);
+
+        // --- Menus ------------------------------------------------------
+        let file_menu = Menu::builder()
+            .append_item(ID_OPEN, "&Open data (CSV)...\tCtrl+O", "Open a CSV data file")
+            .append_separator()
+            .append_item(ID_EXIT, "E&xit\tAlt+F4", "Exit the application")
+            .build();
+        let stats_menu = Menu::builder()
+            .append_item(
+                ID_TTEST,
+                "&Independent samples t-test...\tCtrl+T",
+                "Compare two group means",
+            )
+            .build();
+        let help_menu = Menu::builder()
+            .append_item(
+                ID_SHORTCUTS,
+                "&Keyboard shortcuts\tF1",
+                "Show the keyboard shortcut reference",
+            )
+            .build();
+        let menu_bar = MenuBar::builder()
+            .append(file_menu, "&File")
+            .append(stats_menu, "&Statistics")
+            .append(help_menu, "&Help")
+            .build();
+        frame.set_menu_bar(menu_bar);
+
+        let state_open = Arc::clone(&state);
+        frame.on_menu(move |event| match event.get_id() {
+            ID_OPEN => {
+                let dialog = FileDialog::builder(&frame)
+                    .with_message("Open a CSV data file")
+                    .with_wildcard("CSV files (*.csv;*.tsv)|*.csv;*.tsv")
+                    .build();
+                if dialog.show_modal() == 5100 && dialog.get_path().is_some() {
+                    let path = dialog.get_path().unwrap();
+                    if let Ok(mut csv_path) = state_open.csv_path.lock() {
+                        *csv_path = Some(PathBuf::from(&path));
+                    }
+                    state_open.host.send(Cmd::LoadData(PathBuf::from(&path)));
+                }
+            }
+            ID_TTEST => {
+                let info = state_open.dataset.lock().ok().and_then(|g| g.clone());
+                let Some(info) = info else {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                };
+                let dialog = Dialog::builder(&frame, "Independent Samples T-Test")
+                    .with_size(460, 240)
+                    .build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+
+                let dv_label = StaticText::builder(&dialog)
+                    .with_label("Test variable (numeric):")
+                    .build();
+                let dv = ComboBox::builder(&dialog).build();
+                let group_label =
+                    StaticText::builder(&dialog).with_label("Grouping variable:").build();
+                let group = ComboBox::builder(&dialog).build();
+                for v in &info.variables {
+                    match v.var_type.as_str() {
+                        // Integers are often group codes (1/2), so they are
+                        // candidates for both roles.
+                        "numeric" => dv.append(&v.name),
+                        "integer" => {
+                            dv.append(&v.name);
+                            group.append(&v.name);
+                        }
+                        _ => group.append(&v.name),
+                    }
+                }
+                if info.n_vars > 0 {
+                    dv.set_selection(0);
+                }
+                group.set_selection(0);
+
+                let ok = Button::builder(&dialog).with_label("Run test").build();
+                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+
+                let dialog_dv = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let dv_c = dv.clone();
+                let group_c = group.clone();
+                ok.on_click(move |_| {
+                    let dv_name = dv_c.get_value();
+                    let group_name = group_c.get_value();
+                    if dv_name.is_empty() || group_name.is_empty() {
+                        return;
+                    }
+                    state_run.host.send(Cmd::AnalyzeIndependentTTest {
+                        dataset: 0,
+                        dv: dv_name,
+                        group: group_name,
+                    });
+                    dialog_dv.end_modal(5100);
+                });
+                {
+                    let dialog_cancel = dialog.clone();
+                    cancel.on_click(move |_| dialog_cancel.end_modal(5101));
+                }
+
+                s.add(&dv_label, 0, SizerFlag::All, 4);
+                s.add(&dv, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&group_label, 0, SizerFlag::All, 4);
+                s.add(&group, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                let buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                buttons.add(&ok, 0, SizerFlag::All, 4);
+                buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+            ID_SHORTCUTS => {
+                let dialog = Dialog::builder(&frame, "Keyboard shortcuts")
+                    .with_size(420, 220)
+                    .build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+                for line in [
+                    "Ctrl+O  Open a CSV data file",
+                    "Ctrl+T  Independent samples t-test dialog",
+                    "Ctrl+R  Jump to newest result",
+                    "F1  This reference",
+                ] {
+                    s.add(
+                        &StaticText::builder(&dialog).with_label(line).build(),
+                        0,
+                        SizerFlag::All,
+                        4,
+                    );
+                }
+                let close = Button::builder(&dialog).with_label("Close").build();
+                {
+                    let d = dialog.clone();
+                    close.on_click(move |_| d.end_modal(5101));
+                }
+                s.add(&close, 0, SizerFlag::All, 4);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+            _ => {}
+        });
+
+        // --- Ctrl+R jump to newest result via the char hook -------------
+        frame.on_char(move |event| {
+            let WindowEventData::Keyboard(ref key) = event else {
+                event.skip(true);
+                return;
+            };
+            const R_KEY: i32 = 82;
+            if key.control_down() && key.get_key_code() == Some(R_KEY) {
+                if let Some(ref wv) = webview {
+                    wv.set_focus();
+                    wv.run_script("document.getElementById('results-top').focus();");
+                }
+            } else {
+                event.skip(true);
+            }
+        });
+
+        // --- Engine event pump (timer -> UI thread) ---------------------
+        let state_pump = Arc::clone(&state);
+        let timer = Timer::new(&frame);
+        timer.on_tick(move |_| {
+            let events: Vec<UiEvent> = if let Ok(mut q) = state_pump.host.events.lock() {
+                std::mem::take(&mut *q)
+            } else {
+                return;
+            };
+            for ev in events {
+                match ev {
+                    UiEvent::WorkerReady(info) => {
+                        frame.set_status_text(
+                            &format!("Engine ready: R {} — open a CSV to begin.", info.r),
+                            0,
+                        );
+                    }
+                    UiEvent::WorkerUnavailable(msg) => {
+                        frame.set_status_text(&msg, 0);
+                    }
+                    UiEvent::DatasetLoaded(info) => {
+                        frame.set_status_text(
+                            &format!("Loaded {} rows, {} variables.", info.n_rows, info.n_vars),
+                            0,
+                        );
+                        if let Ok(mut slot) = state_pump.dataset.lock() {
+                            *slot = Some(info);
+                        }
+                        fill_grid(&grid, &state_pump);
+                    }
+                    UiEvent::LoadFailed(msg) => {
+                        frame.set_status_text(&format!("Load failed: {msg}"), 0);
+                    }
+                    UiEvent::AnalysisDone {
+                        syntax,
+                        summary,
+                        blocks,
+                    } => {
+                        if let Some(ref wv) = webview {
+                            let html = blocks_to_html(&blocks, &summary);
+                            let js = format!(
+                                "document.getElementById('results').insertAdjacentHTML('beforeend', {});",
+                                serde_json::to_string(&html).unwrap_or_default()
+                            );
+                            wv.run_script(&js);
+                        }
+                        editor.set_text(&format!(
+                            "# Generated code for the current result\n{syntax}\n"
+                        ));
+                        frame.set_status_text(&summary, 0);
+                    }
+                    UiEvent::AnalysisFailed(msg) => {
+                        frame.set_status_text(&format!("Analysis failed: {msg}"), 0);
+                    }
+                }
+            }
+        });
+        timer.start(150, false);
+        // The timer must outlive this setup closure or its Drop stops the
+        // event pump; the app process lifetime is the timer lifetime.
+        std::mem::forget(timer);
+
+        frame.show(true);
+        frame.centre();
+    });
+}
+
+/// Fill the grid from the CSV the user opened. The GUI reads the same file
+/// the worker loaded: the file is the shared truth, per the spec's data
+/// model (session files are the boundary, not per-cell protocol calls).
+fn fill_grid(grid: &Grid, state: &AppState) {
+    let path = match state.csv_path.lock().ok().and_then(|g| g.clone()) {
+        Some(p) => p,
+        None => return,
+    };
+    let file = match std::fs::File::open(&path) {
+        Ok(f) => f,
+        Err(_) => return,
+    };
+    let mut reader = csv::ReaderBuilder::new()
+        .has_headers(true)
+        .flexible(true)
+        .from_reader(file);
+
+    let headers: Vec<String> = match reader.headers() {
+        Ok(h) => h.iter().map(|s| s.to_string()).collect(),
+        Err(_) => return,
+    };
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for record in reader.records().flatten() {
+        rows.push(record.iter().map(|s| s.to_string()).collect());
+    }
+
+    let n_rows = rows.len().max(1) as i32;
+    let n_cols = headers.len().max(1) as i32;
+
+    grid.clear_grid();
+    let extra_rows = n_rows - grid.get_number_rows();
+    if extra_rows > 0 {
+        grid.append_rows(extra_rows, false);
+    }
+    let extra_cols = n_cols - grid.get_number_cols();
+    if extra_cols > 0 {
+        grid.append_cols(extra_cols, false);
+    }
+    for (i, h) in headers.iter().enumerate() {
+        grid.set_col_label_value(i as i32, h);
+    }
+    for r in 0..n_rows {
+        grid.set_row_label_value(r, &(r + 1).to_string());
+        for c in 0..(n_cols as usize) {
+            let value = rows
+                .get(r as usize)
+                .and_then(|row| row.get(c))
+                .map(|s| s.as_str())
+                .unwrap_or("");
+            grid.set_cell_value(r, c as i32, value);
+        }
+    }
+}

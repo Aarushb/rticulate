@@ -1,0 +1,230 @@
+//! Worker host: resolves the R runtime + worker script, runs the engine on
+//! a background thread, and posts events for the UI thread to pump.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex};
+
+use engine::client::{EngineError, WorkerSpec};
+use engine::protocol::{DatasetInfo, EngineInfo, ResultBlock};
+use engine::supervisor::SupervisedClient;
+
+/// Everything the UI thread needs to react to a finished engine call.
+#[derive(Debug, Clone)]
+pub enum UiEvent {
+    WorkerReady(EngineInfo),
+    WorkerUnavailable(String),
+    DatasetLoaded(DatasetInfo),
+    LoadFailed(String),
+    AnalysisDone {
+        syntax: String,
+        summary: String,
+        blocks: Vec<ResultBlock>,
+    },
+    AnalysisFailed(String),
+}
+
+/// Commands the UI thread hands to the engine thread.
+#[derive(Debug, Clone)]
+pub enum Cmd {
+    LoadData(PathBuf),
+    AnalyzeIndependentTTest {
+        dataset: u64,
+        dv: String,
+        group: String,
+    },
+}
+
+pub struct EngineHost {
+    /// Events waiting for the UI timer to pick up.
+    pub events: Arc<Mutex<Vec<UiEvent>>>,
+    cmd_tx: Sender<Cmd>,
+}
+
+impl EngineHost {
+    /// Resolve the R runtime and spawn the engine thread. Never blocks the
+    /// UI thread; failures surface as a `WorkerUnavailable` event.
+    pub fn start() -> Self {
+        let events: Arc<Mutex<Vec<UiEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let (cmd_tx, cmd_rx): (Sender<Cmd>, Receiver<Cmd>) = std::sync::mpsc::channel();
+        let event_sink = Arc::clone(&events);
+
+        match resolve_worker_spec() {
+            Some(spec) => {
+                std::thread::spawn(move || engine_thread(spec, cmd_rx, event_sink));
+            }
+            None => {
+                if let Ok(mut q) = event_sink.lock() {
+                    q.push(UiEvent::WorkerUnavailable(
+                        "R was not found. Install R, or point STA_RSCRIPT at Rscript.exe."
+                            .into(),
+                    ));
+                }
+            }
+        }
+        Self { events, cmd_tx }
+    }
+
+    pub fn send(&self, cmd: Cmd) {
+        // Failure only means the engine thread died; the UI is informed on
+        // the next pump anyway.
+        let _ = self.cmd_tx.send(cmd);
+    }
+}
+
+fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<UiEvent>>>) {
+    let push = |sink: &Arc<Mutex<Vec<UiEvent>>>, ev: UiEvent| {
+        if let Ok(mut q) = sink.lock() {
+            q.push(ev);
+        }
+    };
+
+    let mut sup = SupervisedClient::new(spec);
+    match sup.request(engine::protocol::Request::Init { v: 1 }) {
+        Ok(resp) => {
+            if let engine::protocol::ResponseStatus::InitOk { engine } = resp.status {
+                push(&sink, UiEvent::WorkerReady(engine));
+            }
+        }
+        Err(e) => {
+            push(&sink, UiEvent::WorkerUnavailable(format!("worker init failed: {e}")));
+            return;
+        }
+    }
+
+    let mut latest_dataset: Option<(u64, DatasetInfo)> = None;
+
+    while let Ok(cmd) = cmd_rx.recv() {
+        match cmd {
+            Cmd::LoadData(path) => {
+                match sup.request(engine::protocol::Request::LoadData {
+                    path: path.to_string_lossy().into_owned(),
+                    meta_path: None,
+                }) {
+                    Ok(resp) => match resp.status {
+                        engine::protocol::ResponseStatus::Dataset { dataset } => {
+                            let handle = dataset.handle.clone().unwrap_or_default();
+                            let id = handle.parse::<u64>().unwrap_or(latest_dataset_len());
+                            latest_dataset = Some((id, dataset.clone()));
+                            push(&sink, UiEvent::DatasetLoaded(dataset));
+                        }
+                        engine::protocol::ResponseStatus::Error { error } => {
+                            push(&sink, UiEvent::LoadFailed(error.message));
+                        }
+                        other => push(
+                            &sink,
+                            UiEvent::LoadFailed(format!("unexpected worker reply: {other:?}")),
+                        ),
+                    },
+                    Err(e) => push(&sink, UiEvent::LoadFailed(e.to_string())),
+                }
+            }
+            Cmd::AnalyzeIndependentTTest { dataset: _, dv, group } => {
+                let dataset = latest_dataset
+                    .as_ref()
+                    .map(|(id, _)| *id)
+                    .unwrap_or(0);
+                let resp = sup.request(engine::protocol::Request::Analyze {
+                    analysis: "t_test.independent".into(),
+                    dataset,
+                    params: serde_json::json!({
+                        "dv": dv, "group": group,
+                        "var_equal": true, "alternative": "two.sided",
+                        "ci_level": 0.95
+                    }),
+                });
+                match resp {
+                    Ok(r) => match r.status {
+                        engine::protocol::ResponseStatus::Done {
+                            syntax,
+                            results,
+                            spoken_summary,
+                            ..
+                        } => push(
+                            &sink,
+                            UiEvent::AnalysisDone {
+                                syntax,
+                                summary: spoken_summary.unwrap_or_default(),
+                                blocks: results,
+                            },
+                        ),
+                        engine::protocol::ResponseStatus::Error { error } => {
+                            push(&sink, UiEvent::AnalysisFailed(error.message))
+                        }
+                        other => push(
+                            &sink,
+                            UiEvent::AnalysisFailed(format!("unexpected reply: {other:?}")),
+                        ),
+                    },
+                    Err(e @ EngineError::Worker { .. }) => {
+                        push(&sink, UiEvent::AnalysisFailed(e.to_string()))
+                    }
+                    Err(e) => push(&sink, UiEvent::AnalysisFailed(e.to_string())),
+                }
+            }
+        }
+    }
+}
+
+fn latest_dataset_len() -> u64 {
+    0
+}
+
+/// Resolve Rscript + the worker script. Order: explicit env override, the
+/// project-scoped R under tools/ (dev machines), then PATH.
+fn resolve_worker_spec() -> Option<WorkerSpec> {
+    let rscript = find_rscript()?;
+    let worker_script = find_worker_script()?;
+    Some(WorkerSpec::new(rscript, worker_script))
+}
+
+pub fn find_rscript() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("STA_RSCRIPT") {
+        let p = PathBuf::from(p);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let mut dir: Option<PathBuf> = exe.parent().map(Path::to_path_buf);
+        while let Some(d) = dir {
+            let candidate = d.join("tools/R/app/bin/x64/Rscript.exe");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+            dir = d.parent().map(Path::to_path_buf);
+        }
+    }
+    which("Rscript.exe")
+}
+
+pub fn find_worker_script() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("STA_WORKER") {
+        let p = PathBuf::from(p);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let mut dir: Option<PathBuf> = exe.parent().map(Path::to_path_buf);
+        while let Some(d) = dir {
+            let candidate = d.join("r/worker/worker.R");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+            dir = d.parent().map(Path::to_path_buf);
+        }
+    }
+    None
+}
+
+fn which(name: &str) -> Option<PathBuf> {
+    let path = std::env::var("PATH").ok()?;
+    for dir in path.split(';') {
+        let candidate = Path::new(dir).join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}

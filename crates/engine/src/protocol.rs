@@ -99,6 +99,11 @@ pub struct DatasetInfo {
     #[serde(rename = "n_vars")]
     pub n_vars: u64,
     pub variables: Vec<VariableInfo>,
+    /// The worker's session handle for this dataset, used as the `dataset`
+    /// parameter of later requests. Serialized as a JSON string by the
+    /// worker; kept opaque here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
