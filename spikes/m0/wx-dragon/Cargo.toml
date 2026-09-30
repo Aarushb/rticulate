@@ -1,0 +1,7 @@
+[package]
+name = "m0-wxdragon"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+wxdragon = { version = "0.9.22", default-features = false, features = ["webview", "stc"] }
