@@ -26,6 +26,7 @@ const ID_SHORTCUTS: i32 = 3004;
 const ID_SORT: i32 = 3006;
 const ID_FILTER: i32 = 3007;
 const ID_COMPUTE: i32 = 3008;
+const ID_NEXT_PAGE: i32 = 3009;
 const ID_JUMP_RESULTS: i32 = 3005;
 
 struct AppState {
@@ -505,6 +506,19 @@ fn main() {
                 dialog.set_sizer(s, true);
                 dialog.show_modal();
             }
+            ID_NEXT_PAGE => {
+                notebook.advance_selection(true);
+                let view = if notebook.selection() == 1 {
+                    "Variables view"
+                } else {
+                    "Data view"
+                };
+                if let Ok(slot) = state_open.announcer.lock() {
+                    if let Some(a) = slot.as_ref() {
+                        announce(a.clone(), view);
+                    }
+                }
+            }
             ID_JUMP_RESULTS => {
                 if let Some(ref wv) = webview {
                     wv.set_focus();
@@ -520,6 +534,7 @@ fn main() {
                     "Ctrl+O  Open a CSV data file",
                     "Ctrl+T  Independent samples t-test dialog",
                     "Ctrl+R  Jump to results (View menu)",
+                    "Ctrl+Tab  Next page (Data / Variables)",
                     "F1  This reference",
                 ] {
                     s.add(
