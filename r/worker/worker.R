@@ -22,8 +22,9 @@ olland <- NULL
   flush.console()
 }
 
-.werr <- function(code, message, recoverable = TRUE) {
+.werr <- function(id = NULL, code, message, recoverable = TRUE) {
   .wlog(jsonlite::toJSON(list(
+    id = id,
     status = "error",
     error = list(code = code, message = message, recoverable = recoverable)
   ), auto_unbox = TRUE, null = "null"))
@@ -55,14 +56,14 @@ olland <- NULL
 handle_load_data <- function(id, req) {
   path <- req$path
   if (!file.exists(path)) {
-    return(.werr("E_FILE_NOT_FOUND",
+    return(.werr(id, "E_FILE_NOT_FOUND",
                  paste0("File not found: ", path)))
   }
   df <- tryCatch(
     utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE),
     error = function(e) NULL)
   if (is.null(df)) {
-    return(.werr("E_READ_FAILED",
+    return(.werr(id, "E_READ_FAILED",
                  paste0("Could not read file as CSV: ", path)))
   }
   meta <- .read_meta(req$meta_path)
@@ -144,7 +145,7 @@ handle_eval <- function(id, req) {
   handle <- as.character(req$dataset)
   df <- .worker$datasets[[handle]]
   if (is.null(df)) {
-    return(.werr("E_NO_DATASET", "No dataset loaded with that handle."))
+    return(.werr(id, "E_NO_DATASET", "No dataset loaded with that handle."))
   }
   params <- req$params
   op <- req$op_name
@@ -152,7 +153,7 @@ handle_eval <- function(id, req) {
   if (identical(op, "sort")) {
     var <- params$var
     if (is.null(var) || !var %in% names(df)) {
-      return(.werr("E_VAR_NOT_FOUND", "Sort variable must be a column of the dataset."))
+      return(.werr(id, "E_VAR_NOT_FOUND", "Sort variable must be a column of the dataset."))
     }
     decreasing <- isTRUE(params$descending)
     # The order call is built with as.call (bquote cannot splice into the
@@ -167,7 +168,7 @@ handle_eval <- function(id, req) {
     syntax <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
     df <- tryCatch(eval(call), error = function(e) e)
     if (inherits(df, "error")) {
-      return(.werr("E_TRANSFORM_FAILED", conditionMessage(df)))
+      return(.werr(id, "E_TRANSFORM_FAILED", conditionMessage(df)))
     }
     df <- .write_back(handle, df)
     summary <- sprintf("Sorted by %s %s, %d rows.",
@@ -176,7 +177,7 @@ handle_eval <- function(id, req) {
   } else if (identical(op, "filter")) {
     expr <- .parse_expr(params$expr %||% "")
     if (is.null(expr)) {
-      return(.werr("E_BAD_EXPRESSION",
+      return(.werr(id, "E_BAD_EXPRESSION",
           "The filter condition is not a valid R expression."))
     }
     call <- bquote(df <- subset(df, .(expr)))
@@ -184,7 +185,7 @@ handle_eval <- function(id, req) {
     before <- nrow(df)
     df <- tryCatch(eval(call), error = function(e) e)
     if (inherits(df, "error")) {
-      return(.werr("E_TRANSFORM_FAILED", conditionMessage(df)))
+      return(.werr(id, "E_TRANSFORM_FAILED", conditionMessage(df)))
     }
     df <- .write_back(handle, df)
     summary <- sprintf("Filter applied: %d of %d rows remain.",
@@ -193,12 +194,12 @@ handle_eval <- function(id, req) {
   } else if (identical(op, "compute")) {
     name <- params$name
     if (is.null(name) || !identical(name, make.names(name))) {
-      return(.werr("E_BAD_NAME",
+      return(.werr(id, "E_BAD_NAME",
           "Variable names must be valid R names (letters, digits, dot, underscore; not starting with a digit)."))
     }
     expr <- .parse_expr(params$expr %||% "")
     if (is.null(expr)) {
-      return(.werr("E_BAD_EXPRESSION",
+      return(.werr(id, "E_BAD_EXPRESSION",
           "The compute expression is not a valid R expression."))
     }
     # as.call for the same reason as sort; deparses to: df$delta <- with(df, abs(extra))
@@ -212,14 +213,14 @@ handle_eval <- function(id, req) {
     # would replace the dataset with a bare column.
     err <- tryCatch({ eval(call); NULL }, error = function(e) e)
     if (inherits(err, "error")) {
-      return(.werr("E_TRANSFORM_FAILED", conditionMessage(err)))
+      return(.werr(id, "E_TRANSFORM_FAILED", conditionMessage(err)))
     }
     df <- .write_back(handle, df)
     summary <- sprintf("Computed variable %s (%s, %d missing).",
                        name, class(df[[name]])[1], sum(is.na(df[[name]])))
 
   } else {
-    return(.werr("E_UNKNOWN_TRANSFORM",
+    return(.werr(id, "E_UNKNOWN_TRANSFORM",
                  paste0("Unknown transform: ", op)))
   }
 
@@ -234,12 +235,12 @@ handle_eval <- function(id, req) {
   chisq.independence = function(id, req) {
     df <- .worker$datasets[[as.character(req$dataset)]]
     if (is.null(df)) {
-      return(.werr("E_NO_DATASET", "No dataset loaded with that handle."))
+      return(.werr(id, "E_NO_DATASET", "No dataset loaded with that handle."))
     }
     row <- req$params$row; col <- req$params$col
     if (is.null(row) || is.null(col) ||
         !all(c(row, col) %in% names(df))) {
-      return(.werr("E_VAR_NOT_FOUND",
+      return(.werr(id, "E_VAR_NOT_FOUND",
           "Both variables must be columns of the dataset."))
     }
     correct <- !identical(req$params$correct, FALSE)
@@ -253,7 +254,7 @@ handle_eval <- function(id, req) {
     syntax <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
     fit <- tryCatch(eval(call), error = function(e) e)
     if (inherits(fit, "error")) {
-      return(.werr("E_ANALYSIS_FAILED", conditionMessage(fit)))
+      return(.werr(id, "E_ANALYSIS_FAILED", conditionMessage(fit)))
     }
     stat <- unname(fit$statistic)
     df_val <- unname(fit$parameter)
@@ -310,17 +311,17 @@ handle_eval <- function(id, req) {
   correlation = function(id, req) {
     df <- .worker$datasets[[as.character(req$dataset)]]
     if (is.null(df)) {
-      return(.werr("E_NO_DATASET", "No dataset loaded with that handle."))
+      return(.werr(id, "E_NO_DATASET", "No dataset loaded with that handle."))
     }
     x <- req$params$x; y <- req$params$y
     method <- req$params$method %||% "pearson"
     if (!method %in% c("pearson", "spearman")) {
-      return(.werr("E_BAD_NAME",
+      return(.werr(id, "E_BAD_NAME",
           "Method must be 'pearson' or 'spearman'."))
     }
     if (is.null(x) || is.null(y) ||
         !all(c(x, y) %in% names(df))) {
-      return(.werr("E_VAR_NOT_FOUND",
+      return(.werr(id, "E_VAR_NOT_FOUND",
           "Both variables must be columns of the dataset."))
     }
     alternative <- req$params$alternative %||% "two.sided"
@@ -333,7 +334,7 @@ handle_eval <- function(id, req) {
     syntax <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
     fit <- tryCatch(eval(call), error = function(e) e)
     if (inherits(fit, "error")) {
-      return(.werr("E_ANALYSIS_FAILED", conditionMessage(fit)))
+      return(.werr(id, "E_ANALYSIS_FAILED", conditionMessage(fit)))
     }
     est <- unname(fit$estimate)
     stat <- unname(fit$statistic)
@@ -373,17 +374,17 @@ handle_eval <- function(id, req) {
 
   t_test.independent = function(id, req) {
     df <- .worker$datasets[[as.character(req$dataset)]]
-    if (is.null(df)) return(.werr("E_NO_DATASET",
+    if (is.null(df)) return(.werr(id, "E_NO_DATASET",
         "No dataset loaded with that handle.", recoverable = TRUE))
     dv <- req$params$dv; group <- req$params$group
     if (is.null(dv) || is.null(group) ||
         !all(c(dv, group) %in% names(df))) {
-      return(.werr("E_VAR_NOT_FOUND",
+      return(.werr(id, "E_VAR_NOT_FOUND",
           "Test and grouping variables must be columns of the dataset."))
     }
     x_num <- suppressWarnings(as.numeric(df[[dv]]))
     if (all(is.na(x_num))) {
-      return(.werr("E_VAR_TYPE",
+      return(.werr(id, "E_VAR_TYPE",
           paste0("Variable '", dv, "' is not numeric.")))
     }
     alternative <- req$params$alternative %||% "two.sided"
@@ -398,7 +399,7 @@ handle_eval <- function(id, req) {
 
     fit <- tryCatch(eval(call), error = function(e) e)
     if (inherits(fit, "error")) {
-      return(.werr("E_ANALYSIS_FAILED", conditionMessage(fit)))
+      return(.werr(id, "E_ANALYSIS_FAILED", conditionMessage(fit)))
     }
     ci_row <- as.numeric(fit$conf.int)
     est <- unname(fit$estimate)
@@ -435,7 +436,7 @@ handle_eval <- function(id, req) {
 handle_line <- function(line) {
   req <- tryCatch(jsonlite::fromJSON(line, simplifyVector = FALSE),
                   error = function(e) NULL)
-  if (is.null(req)) return(.werr("E_BAD_JSON", "Request line is not valid JSON."))
+  if (is.null(req)) return(.werr(NULL, "E_BAD_JSON", "Request line is not valid JSON."))
   id <- req$id
   op <- req$op
   switch(op,
@@ -449,7 +450,7 @@ handle_line <- function(line) {
     analyze = {
       fn <- .registry[[req$analysis]]
       if (is.null(fn)) {
-        .werr("E_UNKNOWN_ANALYSIS",
+        .werr(id, "E_UNKNOWN_ANALYSIS",
               paste0("No analysis registered: ", req$analysis))
       } else {
         fn(id, req)
@@ -457,7 +458,7 @@ handle_line <- function(line) {
     },
     shutdown = { .wout(list(status = "done", id = id, syntax = "",
                             results = list())); quit(save = "no", status = 0) },
-    .werr("E_UNKNOWN_OP", paste0("Unknown op: ", op))
+    .werr(id, "E_UNKNOWN_OP", paste0("Unknown op: ", op))
   )
 }
 
@@ -468,7 +469,7 @@ main <- function() {
     if (length(line) == 0L) break  # EOF: client closed stdin
     if (nzchar(trimws(line))) {
       tryCatch(handle_line(line),
-               error = function(e) .werr("E_WORKER_INTERNAL",
+               error = function(e) .werr(NULL, "E_WORKER_INTERNAL",
                    conditionMessage(e), recoverable = FALSE))
     }
   }
