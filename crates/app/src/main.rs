@@ -21,6 +21,7 @@ const ID_OPEN: i32 = 3001;
 const ID_EXIT: i32 = 3002;
 const ID_TTEST: i32 = 3003;
 const ID_SHORTCUTS: i32 = 3004;
+const ID_JUMP_RESULTS: i32 = 3005;
 
 struct AppState {
     host: EngineHost,
@@ -186,6 +187,13 @@ fn main() {
                 "Compare two group means",
             )
             .build();
+        let view_menu = Menu::builder()
+            .append_item(
+                ID_JUMP_RESULTS,
+                "Jump to &results\tCtrl+R",
+                "Move focus to the newest result in the output pane",
+            )
+            .build();
         let help_menu = Menu::builder()
             .append_item(
                 ID_SHORTCUTS,
@@ -196,6 +204,7 @@ fn main() {
         let menu_bar = MenuBar::builder()
             .append(file_menu, "&File")
             .append(stats_menu, "&Statistics")
+            .append(view_menu, "&View")
             .append(help_menu, "&Help")
             .build();
         frame.set_menu_bar(menu_bar);
@@ -286,6 +295,12 @@ fn main() {
                 dialog.set_sizer(s, true);
                 dialog.show_modal();
             }
+            ID_JUMP_RESULTS => {
+                if let Some(ref wv) = webview {
+                    wv.set_focus();
+                    wv.run_script("document.getElementById('results-top').focus();");
+                }
+            }
             ID_SHORTCUTS => {
                 let dialog = Dialog::builder(&frame, "Keyboard shortcuts")
                     .with_size(420, 220)
@@ -294,7 +309,7 @@ fn main() {
                 for line in [
                     "Ctrl+O  Open a CSV data file",
                     "Ctrl+T  Independent samples t-test dialog",
-                    "Ctrl+R  Jump to newest result",
+                    "Ctrl+R  Jump to results (View menu)",
                     "F1  This reference",
                 ] {
                     s.add(
@@ -314,23 +329,6 @@ fn main() {
                 dialog.show_modal();
             }
             _ => {}
-        });
-
-        // --- Ctrl+R jump to newest result via the char hook -------------
-        frame.on_char(move |event| {
-            let WindowEventData::Keyboard(ref key) = event else {
-                event.skip(true);
-                return;
-            };
-            const R_KEY: i32 = 82;
-            if key.control_down() && key.get_key_code() == Some(R_KEY) {
-                if let Some(ref wv) = webview {
-                    wv.set_focus();
-                    wv.run_script("document.getElementById('results-top').focus();");
-                }
-            } else {
-                event.skip(true);
-            }
         });
 
         // --- Engine event pump (timer -> UI thread) ---------------------
