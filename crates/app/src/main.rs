@@ -27,6 +27,7 @@ const ID_SORT: i32 = 3006;
 const ID_FILTER: i32 = 3007;
 const ID_COMPUTE: i32 = 3008;
 const ID_NEXT_PAGE: i32 = 3009;
+const ID_CORRELATION: i32 = 3010;
 const ID_JUMP_RESULTS: i32 = 3005;
 
 struct AppState {
@@ -344,6 +345,83 @@ fn main() {
                 s.add(&dv, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 s.add(&group_label, 0, SizerFlag::All, 4);
                 s.add(&group, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                let buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                buttons.add(&ok, 0, SizerFlag::All, 4);
+                buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+            ID_CORRELATION => {
+                let Some(info) = state_open.dataset.lock().ok().and_then(|g| g.clone())
+                else {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                };
+                let dialog =
+                    Dialog::builder(&frame, "Correlation").with_size(460, 260).build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+                let x_label = StaticText::builder(&dialog)
+                    .with_label("First variable (numeric):")
+                    .build();
+                let x = ComboBox::builder(&dialog).build();
+                let y_label = StaticText::builder(&dialog)
+                    .with_label("Second variable (numeric):")
+                    .build();
+                let y = ComboBox::builder(&dialog).build();
+                for v in &info.variables {
+                    if v.var_type == "numeric" || v.var_type == "integer" {
+                        x.append(&v.name);
+                        y.append(&v.name);
+                    }
+                }
+                if info.n_vars > 0 {
+                    x.set_selection(0);
+                    if info.n_vars > 1 {
+                        y.set_selection(1);
+                    }
+                }
+                let method_label =
+                    StaticText::builder(&dialog).with_label("Method:").build();
+                let method = ComboBox::builder(&dialog).build();
+                method.append("Pearson");
+                method.append("Spearman");
+                method.set_selection(0);
+                let ok = Button::builder(&dialog).with_label("Run correlation").build();
+                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let x_c = x.clone();
+                let y_c = y.clone();
+                let method_c = method.clone();
+                ok.on_click(move |_| {
+                    let x_name = x_c.get_value();
+                    let y_name = y_c.get_value();
+                    if x_name.is_empty() || y_name.is_empty() {
+                        return;
+                    }
+                    let m = if method_c.get_selection() == Some(1) {
+                        "spearman"
+                    } else {
+                        "pearson"
+                    };
+                    state_run.host.send(Cmd::AnalyzeCorrelation {
+                        x: x_name,
+                        y: y_name,
+                        method: m.into(),
+                    });
+                    dialog_ok.end_modal(5100);
+                });
+                {
+                    let d = dialog.clone();
+                    cancel.on_click(move |_| d.end_modal(5101));
+                }
+                s.add(&x_label, 0, SizerFlag::All, 4);
+                s.add(&x, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&y_label, 0, SizerFlag::All, 4);
+                s.add(&y, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&method_label, 0, SizerFlag::All, 4);
+                s.add(&method, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 let buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 buttons.add(&ok, 0, SizerFlag::All, 4);
                 buttons.add(&cancel, 0, SizerFlag::All, 4);

@@ -69,6 +69,11 @@ pub enum Cmd {
         group: String,
     },
     Transform(TransformKind),
+    AnalyzeCorrelation {
+        x: String,
+        y: String,
+        method: String,
+    },
 }
 
 pub struct EngineHost {
@@ -182,6 +187,39 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                                 ),
                             ),
                         },
+                        engine::protocol::ResponseStatus::Error { error } => {
+                            push(&sink, UiEvent::AnalysisFailed(error.message))
+                        }
+                        other => push(
+                            &sink,
+                            UiEvent::AnalysisFailed(format!("unexpected reply: {other:?}")),
+                        ),
+                    },
+                    Err(e) => push(&sink, UiEvent::AnalysisFailed(e.to_string())),
+                }
+            }
+            Cmd::AnalyzeCorrelation { x, y, method } => {
+                let dataset = latest_dataset.as_ref().map(|(id, _)| *id).unwrap_or(0);
+                let resp = sup.request(engine::protocol::Request::Analyze {
+                    analysis: "correlation".into(),
+                    dataset,
+                    params: serde_json::json!({
+                        "x": x, "y": y, "method": method,
+                        "alternative": "two.sided"
+                    }),
+                });
+                match resp {
+                    Ok(r) => match r.status {
+                        engine::protocol::ResponseStatus::Done {
+                            syntax, results, spoken_summary, ..
+                        } => push(
+                            &sink,
+                            UiEvent::AnalysisDone {
+                                syntax,
+                                summary: spoken_summary.unwrap_or_default(),
+                                blocks: results,
+                            },
+                        ),
                         engine::protocol::ResponseStatus::Error { error } => {
                             push(&sink, UiEvent::AnalysisFailed(error.message))
                         }
