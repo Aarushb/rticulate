@@ -46,8 +46,18 @@ The owner pushed wxDragon into this bake-off and was right to: without that push
 - **The grid fills fast enough**: 795 ms for 100k rows through 800,000 FFI calls kills the "string table is a disaster" fear on the performance axis. The failure is structural (patterns), not performance.
 - The upstream project merges a11y PRs same-day and tracks wxWidgets 3.3.4 accessibility APIs (issue #229). If wxWidgets ever ships real UIA providers for wxGrid, this decision can be revisited in days: the R worker protocol, results JSON, and HTML templates are all GUI-agnostic.
 
+## Owner's live NVDA walkthrough (2026-09-30)
+
+The owner walked both prototypes personally with NVDA (he is the product's target user and its acceptance ear). His testimony, verbatim findings:
+
+- **Both grids are usable**: "honestly I don't even mind editing in this, the table navigation is quite smooth in both wx and qt here." He successfully changed cell values in both.
+- **Qt reads better**: "qt does read better than wx. I was able to successfully change values in both tables. I think qt did a better job of reading the headers and all, so a slight winner there."
+
+An automated speech-capture attempt (NVDA log at IO level while the harness drove the grids) was attempted and aborted: NVDA does not log injected synthetic input in this configuration, and further probing of a screen reader in active remote use wasn't worth the disruption risk. The owner's ears are the stronger evidence and are recorded here as the M0 acceptance result for criterion 1's first exercise.
+
+**Final verdict: PySide6, now confirmed twice** — by the pre-registered UIA criteria (structure) and by the owner's live walkthrough (experience). No override exercised. The web results pane stays in the architecture for the reading surface: the owner's observation that native grids read "pretty well" covers tables, but charts cannot be made accessible natively at all, and the HTML pane carries plot descriptions, layered drill-down (the ICCHP 2018 model), and structured HTML export. The data grid stays native for editing on both counts of his testimony.
+
 ## Decision and next steps
 
-1. **Stack: PySide6**, per the kill criteria, for M1 onward. The wx prototype stays in-tree as the reference spike and the revisit vehicle.
-2. **Owner acceptance step (M0 close-out)**: walk the PySide6 prototype with NVDA (`spikes/m0/pyside6`, run `app.py`): arrow through the grid and confirm header-announced cell navigation; press Ctrl+Shift+A and read the appended results table in the web pane; press F1. This is acceptance criterion 1's first exercise and needs the owner's ears.
-3. M1 (engine core: R worker, LDJSON protocol, golden-file harness) is GUI-agnostic and can start immediately in parallel with the owner's walkthrough.
+1. **Stack: PySide6**, per the kill criteria AND the owner's live walkthrough, for M1 onward. The wx prototype stays in-tree as the reference spike and the revisit vehicle.
+2. M1 (engine core: R worker, LDJSON protocol, golden-file harness) is GUI-agnostic and starts next.
