@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use engine::protocol::{DatasetInfo, ResultBlock};
+use live_region::announce;
 use wxdragon::prelude::*;
 use wxdragon::widgets::{WebView, WebViewBackend};
 
@@ -25,6 +26,9 @@ struct AppState {
     host: EngineHost,
     dataset: Mutex<Option<DatasetInfo>>,
     csv_path: Mutex<Option<PathBuf>>,
+    /// The live region through which non-focus events are spoken (analysis
+    /// lifecycle and results, never anything a native control announces).
+    announcer: Mutex<Option<StaticText>>,
 }
 
 fn esc(s: &str) -> String {
@@ -123,14 +127,21 @@ fn main() {
         frame.create_status_bar(1, 0, -1, "statusbar");
         frame.set_status_text("Starting engine...", 0);
 
+        let panel = Panel::builder(&frame).build();
+        let sizer = BoxSizer::builder(Orientation::Vertical).build();
+
+        // The live region through which non-focus events are spoken
+        // (analysis lifecycle and results, never what native controls
+        // already announce).
+        let announcer = StaticText::builder(&panel).with_label("").build();
+        live_region::set_live_region(&announcer);
+
         let state = Arc::new(AppState {
             host: EngineHost::start(),
             dataset: Mutex::new(None),
             csv_path: Mutex::new(None),
+            announcer: Mutex::new(Some(announcer)),
         });
-
-        let panel = Panel::builder(&frame).build();
-        let sizer = BoxSizer::builder(Orientation::Vertical).build();
 
         // --- Data grid (the editing surface; native, MSAA-announced) ----
         let grid = Grid::builder(&panel).build();
@@ -159,6 +170,7 @@ fn main() {
             sizer.add(wv, 2, SizerFlag::Expand | SizerFlag::All, 4);
         }
         sizer.add(&editor, 0, SizerFlag::Expand | SizerFlag::All, 4);
+        sizer.add(&announcer, 0, SizerFlag::Expand | SizerFlag::All, 2);
         panel.set_sizer(sizer, true);
 
         // --- Menus ------------------------------------------------------
@@ -330,9 +342,21 @@ fn main() {
             } else {
                 return;
             };
+            let say = |text: &str| {
+                if let Ok(slot) = state_pump.announcer.lock() {
+                    if let Some(a) = slot.as_ref() {
+                        announce(a.clone(), text);
+                    }
+                }
+            };
             for ev in events {
                 match ev {
                     UiEvent::WorkerReady(info) => {
+                        let msg = format!(
+                            "stataccess engine ready, R {}. Open a CSV to begin.",
+                            info.r
+                        );
+                        say(&msg);
                         frame.set_status_text(
                             &format!("Engine ready: R {} — open a CSV to begin.", info.r),
                             0,
@@ -342,6 +366,10 @@ fn main() {
                         frame.set_status_text(&msg, 0);
                     }
                     UiEvent::DatasetLoaded(info) => {
+                        say(&format!(
+                            "Data loaded: {} rows, {} variables.",
+                            info.n_rows, info.n_vars
+                        ));
                         frame.set_status_text(
                             &format!("Loaded {} rows, {} variables.", info.n_rows, info.n_vars),
                             0,
@@ -352,6 +380,7 @@ fn main() {
                         fill_grid(&grid, &state_pump);
                     }
                     UiEvent::LoadFailed(msg) => {
+                        say(&format!("Load failed: {msg}"));
                         frame.set_status_text(&format!("Load failed: {msg}"), 0);
                     }
                     UiEvent::AnalysisDone {
@@ -359,6 +388,9 @@ fn main() {
                         summary,
                         blocks,
                     } => {
+                        say(&format!(
+                            "{summary} Results ready in Output. Control R to review."
+                        ));
                         if let Some(ref wv) = webview {
                             let html = blocks_to_html(&blocks, &summary);
                             let js = format!(
@@ -373,6 +405,7 @@ fn main() {
                         frame.set_status_text(&summary, 0);
                     }
                     UiEvent::AnalysisFailed(msg) => {
+                        say(&format!("Analysis failed: {msg}"));
                         frame.set_status_text(&format!("Analysis failed: {msg}"), 0);
                     }
                 }

@@ -8,4 +8,5 @@ license.workspace = true
 engine = { path = "../engine" }
 csv = { workspace = true }
 serde_json = { workspace = true }
+live-region = { workspace = true }
 wxdragon = { workspace = true }
