@@ -30,6 +30,7 @@ const ID_NEXT_PAGE: i32 = 3009;
 const ID_CORRELATION: i32 = 3010;
 const ID_CHISQ: i32 = 3011;
 const ID_ANOVA: i32 = 3012;
+const ID_REGRESSION: i32 = 3013;
 const ID_JUMP_RESULTS: i32 = 3005;
 
 struct AppState {
@@ -492,6 +493,115 @@ fn main() {
                 buttons.add(&ok, 0, SizerFlag::All, 4);
                 buttons.add(&cancel, 0, SizerFlag::All, 4);
                 s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+            ID_REGRESSION => {
+                let Some(info) = state_open.dataset.lock().ok().and_then(|g| g.clone())
+                else {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                };
+                let dialog =
+                    Dialog::builder(&frame, "Linear Regression").with_size(520, 360).build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+
+                let dv_label = StaticText::builder(&dialog)
+                    .with_label("Dependent variable (numeric):")
+                    .build();
+                let dv = ComboBox::builder(&dialog).build();
+                let mut numeric_names: Vec<String> = Vec::new();
+                for v in &info.variables {
+                    if v.var_type == "numeric" || v.var_type == "integer" {
+                        dv.append(&v.name);
+                        numeric_names.push(v.name.clone());
+                    }
+                }
+                if info.n_vars > 0 {
+                    dv.set_selection(0);
+                }
+
+                let avail_label = StaticText::builder(&dialog)
+                    .with_label("Available predictors:")
+                    .build();
+                let available = ListBox::builder(&dialog).build();
+                for n in &numeric_names {
+                    available.append(n);
+                }
+
+                let add = Button::builder(&dialog).with_label("Add predictor >").build();
+                let remove = Button::builder(&dialog).with_label("< Remove predictor").build();
+
+                let pred_label = StaticText::builder(&dialog)
+                    .with_label("Predictors (in model order):")
+                    .build();
+                let predictors = ListBox::builder(&dialog).build();
+
+                let pred_c = predictors.clone();
+                let avail_c = available.clone();
+                add.on_click(move |_| {
+                    if let Some(sel) = avail_c.get_string_selection() {
+                        predictors.append(&sel);
+                    }
+                });
+                let pred_r = predictors.clone();
+                remove.on_click(move |_| {
+                    if let Some(sel) = pred_r.get_string_selection() {
+                        // Remove the first matching entry (duplicates allowed:
+                        // a term can legitimately appear once per model).
+                        if let Some(count) = Some(pred_r.get_count()) {
+                            for i in 0..count {
+                                if pred_r.get_string(i).as_deref() == Some(sel.as_str()) {
+                                    pred_r.delete(i);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                });
+
+                let ok = Button::builder(&dialog).with_label("Run regression").build();
+                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let dv_c = dv.clone();
+                let pred_ok = predictors.clone();
+                ok.on_click(move |_| {
+                    let dv_name = dv_c.get_value();
+                    if dv_name.is_empty() {
+                        return;
+                    }
+                    let mut ivs: Vec<String> = Vec::new();
+                    for i in 0..pred_ok.get_count() {
+                        if let Some(t) = pred_ok.get_string(i) {
+                            ivs.push(t);
+                        }
+                    }
+                    if ivs.is_empty() {
+                        return;
+                    }
+                    state_run.host.send(Cmd::AnalyzeRegression { dv: dv_name, ivs });
+                    dialog_ok.end_modal(5100);
+                });
+                {
+                    let d = dialog.clone();
+                    cancel.on_click(move |_| d.end_modal(5101));
+                }
+
+                s.add(&dv_label, 0, SizerFlag::All, 4);
+                s.add(&dv, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&avail_label, 0, SizerFlag::All, 4);
+                s.add(&available, 2, SizerFlag::Expand | SizerFlag::All, 4);
+                let buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                buttons.add(&add, 0, SizerFlag::All, 4);
+                buttons.add(&remove, 0, SizerFlag::All, 4);
+                s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                s.add(&pred_label, 0, SizerFlag::All, 4);
+                s.add(&predictors, 2, SizerFlag::Expand | SizerFlag::All, 4);
+                let run_buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                run_buttons.add(&ok, 0, SizerFlag::All, 4);
+                run_buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&run_buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
                 dialog.set_sizer(s, true);
                 dialog.show_modal();
             }
