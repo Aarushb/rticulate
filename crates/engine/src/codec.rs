@@ -89,6 +89,7 @@ mod tests {
                 results: vec![],
                 spoken_summary: None,
                 output: Some("line one\nline two".into()),
+                dataset: None,
             },
         };
         let line = encode_response(&resp);
