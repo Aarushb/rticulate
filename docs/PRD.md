@@ -1,6 +1,6 @@
 # stataccess Product Requirements Document
 
-Status: **DRAFT v0.1**, prepared for the planning gate review on 2026-09-29. Nothing here is final until approved. Research backing for every claim lives in [`docs/research/`](research/).
+Status: **APPROVED**, planning gate passed 2026-09-29. The owner approved the plan with these resolutions: stack decided by the M0 bake-off (wxDragon leads, PySide6 runner-up), both R and SPSS syntax committed (R first), Windows-first **with the explicit condition that cross-platform support stays scoped and worked toward, never deferred away**, and the working title "stataccess" staying until a better name shows up. Implementation has begun. Research backing for every claim lives in [`docs/research/`](research/).
 
 ---
 
@@ -46,7 +46,7 @@ The GUI framework must expose a genuine UI Automation tree on Windows (and AX on
 
 ## Platform priority
 
-Windows first: the screen reader population and the accessibility failure stories (SPSS, R Commander, PSPP all failing differently on Windows) are concentrated there, and it's the platform I can verify against daily. macOS (VoiceOver, AX API) and Linux (Orca, AT-SPI) are designed-for but follow; the stack choice below keeps all three genuinely open rather than Windows-only with a porting fantasy.
+Windows first: the screen reader population and the accessibility failure stories (SPSS, R Commander, PSPP all failing differently on Windows) are concentrated there, and it's the platform I can verify against daily. macOS (VoiceOver, AX API) and Linux (Orca, AT-SPI) are designed-for and actively scoped toward, per the owner's gate condition: Windows gets the head start, not the exclusivity. Practical commitments that keep the port real: every platform-specific choice sits behind a seam (the R worker protocol, the results JSON, and the HTML templates are platform-neutral; the web view maps to WKWebView/WebKitGTK through wxWebView or QWebEngineView; screen reader speech goes through Prism, which covers all three platforms' readers); wxDragon's weaker macOS accessibility depth is recorded as a Qt advantage in the bake-off and weighted there rather than ignored; and the v1.0 line includes a macOS/Linux accessibility audit before the version label lands.
 
 ## Feature scope
 

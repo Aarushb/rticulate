@@ -1,6 +1,6 @@
 # stataccess Technical Specification
 
-Status: **DRAFT v0.1**, prepared for the planning gate review on 2026-09-29, companion to [`PRD.md`](PRD.md). Research backing: [`docs/research/`](research/). Nothing here is final until approved at the gate.
+Status: **APPROVED**, planning gate passed 2026-09-29 (owner conditions recorded in the [PRD](PRD.md) status line: bake-off decides the stack, both R and SPSS committed, Windows-first with cross-platform actively scoped). Research backing: [`docs/research/`](research/). Implementation is underway at M0.
 
 ---
 
@@ -258,7 +258,7 @@ The testing phase deploys the actual app (installed build, not just dev mode), d
 - **M4, syntax mode**: editor, run, history, per-result code panes; SPSS syntax generation as the second serializer over the same parameter tree (generation only at this stage; execution follows via PSPP).
 - **M5, regression family + charts**: linear regression with diagnostics, histogram/boxplot/bar/scatter/Q-Q with structured descriptions.
 - **M6, packaging and release**: PyInstaller or static-exe build per the bake-off winner, R detection wizard, installer, LGPL compliance checklist on the Qt path, docs, VPAT-style self-assessment published.
-- **v1.0 line**: the PRD's v1.0 scope, including the PSPP-backed SPSS execution engine, phased after v0.1 feedback.
+- **v1.0 line**: the PRD's v1.0 scope, including the PSPP-backed SPSS execution engine and a macOS/Linux accessibility audit before the version label lands (the owner's cross-platform condition), phased after v0.1 feedback.
 
 ## 9. Packaging, install, licensing
 
