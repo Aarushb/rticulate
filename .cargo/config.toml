@@ -1,0 +1,4 @@
+# Project-local build environment. Tools live in tools/ (gitignored):
+# portable cmake + ninja and a libclang wheel install, no machine-wide installs.
+[env]
+LIBCLANG_PATH = "C:\Users\BigDog\programming\stataccess\tools\.venv\Lib\site-packages\clang\native"

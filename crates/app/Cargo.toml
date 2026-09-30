@@ -1,0 +1,9 @@
+[package]
+name = "stataccess"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+engine = { path = "../engine" }
+wxdragon = { workspace = true }
