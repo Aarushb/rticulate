@@ -1,0 +1,9 @@
+[project]
+name = "m0-pyside6"
+version = "0.1.0"
+description = "M0 bake-off prototype: PySide6 grid + web results pane + editor + dialog"
+requires-python = ">=3.12"
+dependencies = [
+    "PySide6>=6.8",
+    "pywin32>=306; sys_platform == 'win32'",
+]
