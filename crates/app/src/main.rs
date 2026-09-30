@@ -29,6 +29,7 @@ const ID_COMPUTE: i32 = 3008;
 const ID_NEXT_PAGE: i32 = 3009;
 const ID_CORRELATION: i32 = 3010;
 const ID_CHISQ: i32 = 3011;
+const ID_ANOVA: i32 = 3012;
 const ID_JUMP_RESULTS: i32 = 3005;
 
 struct AppState {
@@ -423,6 +424,70 @@ fn main() {
                 s.add(&y, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 s.add(&method_label, 0, SizerFlag::All, 4);
                 s.add(&method, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                let buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                buttons.add(&ok, 0, SizerFlag::All, 4);
+                buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+            ID_ANOVA => {
+                let Some(info) = state_open.dataset.lock().ok().and_then(|g| g.clone())
+                else {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                };
+                let dialog =
+                    Dialog::builder(&frame, "One-Way ANOVA").with_size(460, 220).build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+                let dv_label = StaticText::builder(&dialog)
+                    .with_label("Dependent variable (numeric):")
+                    .build();
+                let dv = ComboBox::builder(&dialog).build();
+                let group_label = StaticText::builder(&dialog)
+                    .with_label("Grouping variable:")
+                    .build();
+                let group = ComboBox::builder(&dialog).build();
+                for v in &info.variables {
+                    match v.var_type.as_str() {
+                        "numeric" => dv.append(&v.name),
+                        "integer" => {
+                            dv.append(&v.name);
+                            group.append(&v.name);
+                        }
+                        _ => group.append(&v.name),
+                    }
+                }
+                if info.n_vars > 0 {
+                    dv.set_selection(0);
+                }
+                group.set_selection(0);
+                let ok = Button::builder(&dialog).with_label("Run ANOVA").build();
+                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let dv_c = dv.clone();
+                let group_c = group.clone();
+                ok.on_click(move |_| {
+                    let dv_name = dv_c.get_value();
+                    let group_name = group_c.get_value();
+                    if dv_name.is_empty() || group_name.is_empty() {
+                        return;
+                    }
+                    state_run.host.send(Cmd::AnalyzeOneWayAnova {
+                        dv: dv_name,
+                        group: group_name,
+                    });
+                    dialog_ok.end_modal(5100);
+                });
+                {
+                    let d = dialog.clone();
+                    cancel.on_click(move |_| d.end_modal(5101));
+                }
+                s.add(&dv_label, 0, SizerFlag::All, 4);
+                s.add(&dv, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&group_label, 0, SizerFlag::All, 4);
+                s.add(&group, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 let buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 buttons.add(&ok, 0, SizerFlag::All, 4);
                 buttons.add(&cancel, 0, SizerFlag::All, 4);
