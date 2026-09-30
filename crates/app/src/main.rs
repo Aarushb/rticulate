@@ -28,6 +28,7 @@ const ID_FILTER: i32 = 3007;
 const ID_COMPUTE: i32 = 3008;
 const ID_NEXT_PAGE: i32 = 3009;
 const ID_CORRELATION: i32 = 3010;
+const ID_CHISQ: i32 = 3011;
 const ID_JUMP_RESULTS: i32 = 3005;
 
 struct AppState {
@@ -422,6 +423,74 @@ fn main() {
                 s.add(&y, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 s.add(&method_label, 0, SizerFlag::All, 4);
                 s.add(&method, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                let buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                buttons.add(&ok, 0, SizerFlag::All, 4);
+                buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+            ID_CHISQ => {
+                let Some(info) = state_open.dataset.lock().ok().and_then(|g| g.clone())
+                else {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                };
+                let dialog = Dialog::builder(&frame, "Chi-square Test of Independence")
+                    .with_size(480, 240)
+                    .build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+                let row_label = StaticText::builder(&dialog)
+                    .with_label("Row variable (categorical):")
+                    .build();
+                let row = ComboBox::builder(&dialog).build();
+                let col_label = StaticText::builder(&dialog)
+                    .with_label("Column variable (categorical):")
+                    .build();
+                let col = ComboBox::builder(&dialog).build();
+                for v in &info.variables {
+                    if v.var_type != "numeric" {
+                        row.append(&v.name);
+                        col.append(&v.name);
+                    }
+                }
+                if info.n_vars > 0 {
+                    row.set_selection(0);
+                    if info.n_vars > 1 {
+                        col.set_selection(1);
+                    }
+                }
+                let yates = CheckBox::builder(&dialog)
+                    .with_label("Apply Yates' continuity correction (2 x 2 tables)")
+                    .build();
+                let ok = Button::builder(&dialog).with_label("Run test").build();
+                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let row_c = row.clone();
+                let col_c = col.clone();
+                ok.on_click(move |_| {
+                    let row_name = row_c.get_value();
+                    let col_name = col_c.get_value();
+                    if row_name.is_empty() || col_name.is_empty() {
+                        return;
+                    }
+                    state_run.host.send(Cmd::AnalyzeChiSquare {
+                        row: row_name,
+                        col: col_name,
+                        correct: yates.get_value(),
+                    });
+                    dialog_ok.end_modal(5100);
+                });
+                {
+                    let d = dialog.clone();
+                    cancel.on_click(move |_| d.end_modal(5101));
+                }
+                s.add(&row_label, 0, SizerFlag::All, 4);
+                s.add(&row, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&col_label, 0, SizerFlag::All, 4);
+                s.add(&col, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&yates, 0, SizerFlag::All, 4);
                 let buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 buttons.add(&ok, 0, SizerFlag::All, 4);
                 buttons.add(&cancel, 0, SizerFlag::All, 4);
