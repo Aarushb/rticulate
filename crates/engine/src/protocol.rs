@@ -212,6 +212,7 @@ mod tests {
                 ],
                 spoken_summary: Some("t(57.8) = 2.31, p = .025".into()),
                 output: None,
+                dataset: None,
             },
         };
         let line = serde_json::to_string(&resp).unwrap();
