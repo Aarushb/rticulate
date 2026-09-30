@@ -232,6 +232,109 @@ handle_eval <- function(id, req) {
 # --- analyses (the registry grows as milestones land) ----------------------
 
 .registry <- list(
+  anova.oneway = function(id, req) {
+    df <- .worker$datasets[[as.character(req$dataset)]]
+    if (is.null(df)) {
+      return(.werr(id, "E_NO_DATASET", "No dataset loaded with that handle."))
+    }
+    dv <- req$params$dv; group <- req$params$group
+    if (is.null(dv) || is.null(group) ||
+        !all(c(dv, group) %in% names(df))) {
+      return(.werr(id, "E_VAR_NOT_FOUND",
+          "Dependent and grouping variables must be columns of the dataset."))
+    }
+    x_num <- suppressWarnings(as.numeric(df[[dv]]))
+    if (all(is.na(x_num))) {
+      return(.werr(id, "E_VAR_TYPE",
+          paste0("Variable '", dv, "' is not numeric.")))
+    }
+    formula_call <- as.call(list(
+      as.name("~"),
+      as.call(list(as.name("$"), as.name("df"), as.name(dv))),
+      as.call(list(as.name("$"), as.name("df"), as.name(group)))))
+    # `::` is itself a call: as.name("stats::aov") would look up a single
+    # symbol literally named "stats::aov".
+    call <- as.call(list(
+      as.call(list(as.name("::"), as.name("stats"), as.name("aov"))),
+      formula_call))
+    syntax <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
+    fit <- tryCatch(eval(call), error = function(e) e)
+    if (inherits(fit, "error")) {
+      return(.werr(id, "E_ANALYSIS_FAILED", conditionMessage(fit)))
+    }
+    s <- summary(fit)[[1]]
+    df_vals <- as.numeric(s$Df)
+    ss <- as.numeric(s[["Sum Sq"]])
+    ms <- as.numeric(s[["Mean Sq"]])
+    f_val <- if (length(s[["F value"]]) > 1) as.numeric(s[["F value"]])[1] else NA
+    p_val <- if (length(s[["Pr(>F)"]]) > 1) as.numeric(s[["Pr(>F)"]])[1] else NA
+    eta2 <- ss[1] / sum(ss)
+
+    anova_rows <- list(
+      list(df_vals[1], ss[1], ms[1], f_val, p_val),
+      list(df_vals[2], ss[2], ms[2], NULL, NULL))
+    anova_table <- list(
+      kind = "table",
+      title = sprintf("One-way ANOVA: %s by %s", dv, group),
+      columns = list(
+        list(name = "term", label = "term", type = "string"),
+        list(name = "df", label = "df", type = "number"),
+        list(name = "sum_sq", label = "Sum of Squares", type = "number", fmt = ".2f"),
+        list(name = "mean_sq", label = "Mean Square", type = "number", fmt = ".2f"),
+        list(name = "F", label = "F", type = "number", fmt = ".2f"),
+        list(name = "p", label = "p", type = "number", fmt = "p")),
+      rows = list(
+        c(group, anova_rows[[1]]),
+        c("Residuals", anova_rows[[2]])))
+
+    effect_table <- list(
+      kind = "table",
+      title = "Effect size",
+      columns = list(
+        list(name = "eta_squared", label = "Eta-squared", type = "number", fmt = ".3f")),
+      rows = list(list(eta2)))
+
+    # Assumption checks ride along as notes, never blocking the result.
+    notes <- list()
+    if (requireNamespace("car", quietly = TRUE)) {
+      lev <- tryCatch(
+        car::leveneTest(df[[dv]], as.factor(df[[group]])),
+        error = function(e) e)
+      if (!inherits(lev, "error")) {
+        lp <- as.numeric(lev[1, "Pr(>F)"])
+        verdict <- if (lp < 0.05) {
+          "Variances differ across groups; consider Welch's ANOVA."
+        } else {
+          "Variances are homogeneous across groups."
+        }
+        notes <- c(notes, list(list(kind = "note", level = "info",
+            text = sprintf("Levene's test for equality of variances: F = %.2f, p = %.3f. %s",
+                           as.numeric(lev[1, "F value"]), lp, verdict))))
+      }
+    }
+    shap <- tryCatch(shapiro.test(residuals(fit)), error = function(e) e)
+    if (!inherits(shap, "error")) {
+      sp <- unname(shap$p.value)
+      verdict <- if (sp < 0.05) {
+        "Residuals deviate from normality; consider a nonparametric alternative."
+      } else {
+        "Residuals are consistent with normality."
+      }
+      notes <- c(notes, list(list(kind = "note", level = "info",
+          text = sprintf("Shapiro-Wilk test on residuals: W = %.3f, p = %.3f. %s",
+                         unname(shap$statistic), sp, verdict))))
+    }
+
+    summary <- sprintf(
+      "One-way ANOVA of %s by %s: F(%d, %d) = %.2f, %s. Eta-squared = %.2f.",
+      dv, group, df_vals[1], df_vals[2], f_val,
+      if (is.na(p_val)) "p unavailable" else if (p_val < 0.001) "p < .001" else sprintf("p = %.3f", p_val),
+      eta2)
+    .wout(list(id = id, status = "done", syntax = syntax, results = c(
+      list(anova_table, effect_table), notes),
+      spoken_summary = summary))
+  },
+
   chisq.independence = function(id, req) {
     df <- .worker$datasets[[as.character(req$dataset)]]
     if (is.null(df)) {
