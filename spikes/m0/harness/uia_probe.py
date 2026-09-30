@@ -115,9 +115,12 @@ def find_grid_pattern(window):
     findings = {"found": False}
     candidates = []
 
+    scan_budget = {"n": 0}
+
     def scan(info, depth=0):
-        if depth > 10:
+        if depth > 10 or scan_budget["n"] > 1500:
             return
+        scan_budget["n"] += 1
         try:
             if info.control_type in ("DataGrid", "Table"):
                 candidates.append(info)
@@ -125,6 +128,7 @@ def find_grid_pattern(window):
             pass
         for c in info.iter_children():
             scan(c, depth + 1)
+    findings["grid_scan_nodes"] = 1500
 
     scan(window.element_info)
     if not candidates:
@@ -250,8 +254,30 @@ def main():
                     help="optional keystrokes sent to the window before probing, e.g. ^+a")
     args = ap.parse_args()
 
-    desktop = Desktop(backend="uia")
-    win = desktop.window(title_re=f".*{re.escape(args.title)}.*")
+    import win32gui
+    import win32con
+
+    hwnds: list[int] = []
+
+    def _enum(hwnd, _acc):
+        t = win32gui.GetWindowText(hwnd)
+        if t and args.title in t:
+            hwnds.append(hwnd)
+
+    win32gui.EnumWindows(_enum, None)
+    if not hwnds:
+        sys.exit(f"no window found containing title {args.title!r}")
+    hwnd = hwnds[0]
+    if win32gui.IsIconic(hwnd):
+        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        time.sleep(0.5)
+    try:
+        win32gui.SetForegroundWindow(hwnd)
+    except Exception:
+        pass
+
+    app = Application(backend="uia").connect(handle=hwnd, timeout=15)
+    win = app.window(handle=hwnd)
     win.wait("visible ready", timeout=30)
     win.set_focus()
     if args.press:
@@ -261,12 +287,26 @@ def main():
     findings: dict = {"title": args.title, "captured_at": time.strftime("%Y-%m-%d %H:%M:%S")}
 
     t0 = time.perf_counter()
+    print(f"phase: tree walk (budget {4000})...", flush=True)
     findings["tree"] = walk(win.element_info)
     findings["tree_walk_s"] = round(time.perf_counter() - t0, 2)
     findings["tree_node_count"] = len(findings["tree"])
+    print(f"phase: tree walk done in {findings['tree_walk_s']}s "
+          f"({findings['tree_node_count']} nodes)", flush=True)
 
+    t0 = time.perf_counter()
+    print("phase: grid pattern probe...", flush=True)
     findings["grid"] = find_grid_pattern(win)
+    findings["grid_probe_s"] = round(time.perf_counter() - t0, 2)
+    print(f"phase: grid probe done in {findings['grid_probe_s']}s "
+          f"(found={findings['grid'].get('found')})", flush=True)
+
+    t0 = time.perf_counter()
+    print("phase: web table probe...", flush=True)
     findings["web_tables"] = find_web_tables(win)
+    findings["web_probe_s"] = round(time.perf_counter() - t0, 2)
+    print(f"phase: web probe done in {findings['web_probe_s']}s "
+          f"(tables={len(findings['web_tables'].get('tables', []))})", flush=True)
 
     try:
         findings["memory"] = memory_of(win.process_id())
