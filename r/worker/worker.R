@@ -231,6 +231,82 @@ handle_eval <- function(id, req) {
 # --- analyses (the registry grows as milestones land) ----------------------
 
 .registry <- list(
+  chisq.independence = function(id, req) {
+    df <- .worker$datasets[[as.character(req$dataset)]]
+    if (is.null(df)) {
+      return(.werr("E_NO_DATASET", "No dataset loaded with that handle."))
+    }
+    row <- req$params$row; col <- req$params$col
+    if (is.null(row) || is.null(col) ||
+        !all(c(row, col) %in% names(df))) {
+      return(.werr("E_VAR_NOT_FOUND",
+          "Both variables must be columns of the dataset."))
+    }
+    correct <- !identical(req$params$correct, FALSE)
+    call <- as.call(list(
+      as.name("chisq.test"),
+      as.call(list(
+        as.name("table"),
+        as.call(list(as.name("$"), as.name("df"), as.name(row))),
+        as.call(list(as.name("$"), as.name("df"), as.name(col))))),
+      correct = correct))
+    syntax <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
+    fit <- tryCatch(eval(call), error = function(e) e)
+    if (inherits(fit, "error")) {
+      return(.werr("E_ANALYSIS_FAILED", conditionMessage(fit)))
+    }
+    stat <- unname(fit$statistic)
+    df_val <- unname(fit$parameter)
+    p <- unname(fit$p.value)
+    n <- sum(fit$observed)
+    k <- min(dim(fit$observed))
+    v <- sqrt(stat / (n * (k - 1)))
+
+    obs_rows <- lapply(seq_len(nrow(fit$observed)), function(i) {
+      as.list(fit$observed[i, ])
+    })
+    obs_cols <- lapply(colnames(fit$observed), function(cn) {
+      list(name = cn, label = cn, type = "number")
+    })
+    obs_table <- list(
+      kind = "table",
+      title = sprintf("Observed counts (%s by %s)", row, col),
+      columns = c(list(list(name = "row", label = row, type = "string")),
+                  obs_cols),
+      rows = obs_rows)
+
+    v_table <- list(
+      kind = "table",
+      title = "Effect size",
+      columns = list(
+        list(name = "cramers_v", label = "Cramer's V", type = "number", fmt = ".3f")),
+      rows = list(list(v)))
+
+    notes <- list()
+    expected <- unlist(as.list(fit$expected))
+    if (any(expected < 5)) {
+      notes <- list(list(kind = "note", level = "warning",
+          text = "Some expected counts are below 5; the chi-square approximation may be unreliable. Consider Fisher's exact test."))
+    }
+
+    summary <- sprintf(
+      "Chi-square test of independence%s: X-squared (%d df) = %.2f, %s; Cramer's V = %.2f.",
+      if (correct && k == 2) " with Yates' continuity correction" else "",
+      df_val, stat,
+      if (p < 0.001) "p < .001" else sprintf("p = %.3f", p), v)
+    .wout(list(id = id, status = "done", syntax = syntax, results = c(
+      list(list(kind = "table",
+           title = "Pearson's Chi-squared test",
+           columns = list(
+             list(name = "x2", label = "X-squared", type = "number", fmt = ".2f"),
+             list(name = "df", label = "df", type = "integer"),
+             list(name = "p", label = "p", type = "number", fmt = "p")),
+           rows = list(list(stat, df_val, p))),
+           v_table),
+      notes),
+      spoken_summary = summary))
+  },
+
   correlation = function(id, req) {
     df <- .worker$datasets[[as.character(req$dataset)]]
     if (is.null(df)) {
