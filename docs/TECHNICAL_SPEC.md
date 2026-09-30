@@ -31,7 +31,7 @@ The project owner challenged the first draft's dismissal of the Rust-plus-wx pat
 
 **wxDragon's specific risks (the bake-off's test list):**
 
-1. **The 100k-row editable grid.** wxGrid is custom-drawn, its accessibility is MSAA-only (no UIA Table/Grid patterns; UIA clients see it through the lossy MSAA-to-UIA proxy), and wxDragon does not yet bind wxGridTableBase, so a large virtual grid would ride the default string table. Prototype first; if unusable, mitigation options are wxDataViewListCtrl virtual mode (bound, demoed) or contributing the GridTableBase binding upstream (the project merges community PRs same-day).
+1. **The editable data grid at scale.** wxGrid is custom-drawn, its accessibility is MSAA-only (no UIA Table/Grid patterns; UIA clients see it through the lossy MSAA-to-UIA proxy), and wxDragon does not yet bind wxGridTableBase, so a large virtual grid would ride the default string table. The HTML results decision narrows this risk to the editing surface only: the read-heavy tables, where announcement quality matters most and where users spend their reading time, move to the web view where the toolkit stops mattering. What remains wx-specific is data entry and keyboard navigation at scale, still a real test. If unusable, the mitigations are wxDataViewListCtrl virtual mode (bound, demoed) or contributing the GridTableBase binding upstream (the project merges community PRs same-day).
 2. **No wxAcceleratorTable binding** (menu mnemonics and `on_char_hook` cover most of the need; dialog-level accelerators need a workaround).
 3. **wxStyledTextCtrl is behind a non-default cargo feature**, and its accessibility works via the Scintilla classname trick: NVDA and JAWS apply their own Scintilla drivers; Narrator is weak there.
 4. **0.x churn and bus factor** (breaking changes in recent releases; lead maintainer carries 52% of commits, mitigated by the accessibility community's ecosystem lock-in).
@@ -43,6 +43,8 @@ The project owner challenged the first draft's dismissal of the Rust-plus-wx pat
 3. It remains the fallback if wxDragon's grid fails its test, and the costs that made it the original #1 recommendation are unchanged: LGPLv3 compliance duties, 100 to 200 MB frozen bundles, and an accessibility story that trusts Qt's bridge everywhere rather than the OS for native controls.
 
 **The claim that triggered this re-ranking, resolved with evidence** (full analysis: research/native-vs-bridge-a11y.md): the owner's architecture was right that a native-widget UI leaves Prism nothing to do except non-focus and background events. The correction: Qt's bridge also announces focused-control state changes (toggle, selection, value) automatically with zero app code, proven by JASP's 2026 UIA-event performance fix, so the Prism set is essentially identical in both stacks; and the labeling burden is materially equal, since NVDA's guiHelper exists precisely because wx requires explicit label association too. The real difference concentrates exactly where the product's risk sits: custom-drawn widgets (the data grid, the code editor), where wx is MSAA-only and young while Qt ships UIA Table/Grid patterns today. The bake-off measures that difference directly instead of guessing at it.
+
+**Where the race stands after the HTML results decision.** The web view adoption removes most of what made Qt the original #1. The deciding axis was screen reader experience, and that axis now splits as: standard controls favor wx (Microsoft-maintained implementations versus Qt's bridge); reading results is a tie (the same HTML in a web engine on both paths, and NVDA even ships a dedicated wxWebView handler); the editable grid and code editor favor Qt on paper (UIA Table/Grid and Text patterns versus MSAA-only wxGrid and the Scintilla classname trick), but their usage is editing rather than reading, and the M0 measurements decide whether the paper difference matters in practice. The remaining differentiators are mostly not accessibility: wx wins packaging (single static exe), licensing (no LGPL program), and user-community alignment; Qt wins binding maturity (PySide6 is decade-stable, wxDragon is 0.x), development velocity, and macOS accessibility depth. Honest current read: with the web view adopted, wxDragon is the probable winner if it passes the M0 grid, editor, and accelerator tests; the bake-off now exists to confirm that against reality rather than to keep the runner-up's hopes alive, and the kill criteria are the only thing that can flip it.
 
 ### 1.1.1 The Python justification, retained for the Qt path
 
@@ -65,6 +67,16 @@ If wxDragon wins, none of this applies; the Rust path eliminates the packaging c
 - **Python in-process stats (numpy/scipy/pandas/statsmodels/Pingouin)** as the engine: verified gaps land exactly on the graduate surface (Pingouin mixed ANOVA is one within x one between factor only; statsmodels `AnovaRM` lacks sphericity corrections and between effects; logistic diagnostics need hand assembly), and statsmodels/Pingouin idiom does not transfer to R-taught coursework. research/stats-engine.md section 5.
 - **Pure Rust engine (statrs)**: distributions and a few tests only; ANOVA, regression, post hoc, reliability all hand-built. Reimplementing statistics is the correctness risk this project exists to avoid.
 - **PSPP as engine**: no stable embedding API, structured output limited to document formats. Revisited only as an SPSS-syntax exporter.
+
+### 1.3 SPSS support: second syntax, second engine (owner decision, 2026-09-29)
+
+A course in the owner's program uses SPSS, so both syntax worlds are committed scope, not a someday feature. The architecture already supports this: dialogs emit parameters against an analysis registry, and syntax is a serializer over that parameter tree. The plan, in order:
+
+1. **R first (v0.1)**: the R worker is the primary engine; every dialog generates real, executable R.
+2. **SPSS syntax generation next (immediately after v0.1)**: a second serializer over the same parameter tree emits SPSS syntax per dialog, attached to each result beside the R code. Generated SPSS syntax is valid in real SPSS, which is the guaranteed path for coursework: even before anything executes it in-app, a student can paste it into their course's SPSS and run it there. This is the SPSS "Paste" pattern in reverse, and it reuses the same codegen ownership rule (the engine layer owns generation, so shown syntax stays truthful).
+3. **PSPP-backed execution by v1.0**: PSPP runs SPSS syntax from the command line and is the only free SPSS-syntax engine. It becomes a second engine behind the same LDJSON protocol (the protocol was deliberately made engine-agnostic; a PSPP worker wraps the `pspp` binary per analysis batch). Known constraint from research/stats-engine.md: PSPP's output is document-shaped (HTML/text) rather than a typed results API, and its procedure coverage is incomplete, so the PSPP engine parses its HTML output into result blocks for the procedures it covers (descriptives through GLM, the common course surface) and reports "generation only, no in-app execution" for the rest. Real SPSS installation is never required or assumed.
+
+`.sav` import needs no new work: it is already v0.1 scope via `haven` on the R side.
 
 ## 2. Architecture
 
@@ -221,6 +233,7 @@ The result tree beside the pane is native (the navigation outline, SPSS Viewer s
 
 - Syntax editor pane (QScintilla on the Qt path; wxStyledTextCtrl on the wx path; plain text control as the known-good fallback on either): run line or selection (Ctrl+R convention inherited from R Commander), send as `eval`, output captured into the Output pane flagged as user code.
 - Per-result code panes show the worker-generated call for that result, copyable, and "send to syntax pane" as an editable starting point (the SPSS Paste affordance, where R Commander's always-on script meets a modern results view).
+- **Syntax family selector: R and SPSS** (section 1.3). R is the default and executes in-app. The SPSS pane receives generated SPSS syntax from the same parameter tree, and executes through the PSPP engine from v1.0 for covered procedures, with a clear "generation only" marker on the rest.
 - Command history pane with re-run.
 - The editor's a11y (caret and selection announcement) is part of the M0 spike matrix; QScintilla vs wxStyledTextCtrl vs a plain `QPlainTextEdit` fallback is compared under NVDA (plain QPlainTextEdit is the known-good fallback since it is a standard Qt text widget).
 
@@ -242,10 +255,10 @@ The testing phase deploys the actual app (installed build, not just dev mode), d
 - **M1, engine core**: R worker skeleton, protocol loop, `init`/`load_data`/`eval`, golden-file harness, crash-restart supervision.
 - **M2, data**: CSV/TSV import, data grid UI, variable view, transform operations with syntax emission.
 - **M3, first analyses end to end**: descriptives, t-tests, one-way ANOVA, correlation, chi-square; Output pane with result blocks, accessible tables, spoken summaries, progress and completion announcements.
-- **M4, syntax mode**: editor, run, history, per-result code panes.
+- **M4, syntax mode**: editor, run, history, per-result code panes; SPSS syntax generation as the second serializer over the same parameter tree (generation only at this stage; execution follows via PSPP).
 - **M5, regression family + charts**: linear regression with diagnostics, histogram/boxplot/bar/scatter/Q-Q with structured descriptions.
-- **M6, packaging and release**: PyInstaller build, R detection wizard, installer, LGPL compliance checklist, docs, VPAT-style self-assessment published.
-- **v1.0 line**: the PRD's v1.0 scope, phased after v0.1 feedback.
+- **M6, packaging and release**: PyInstaller or static-exe build per the bake-off winner, R detection wizard, installer, LGPL compliance checklist on the Qt path, docs, VPAT-style self-assessment published.
+- **v1.0 line**: the PRD's v1.0 scope, including the PSPP-backed SPSS execution engine, phased after v0.1 feedback.
 
 ## 9. Packaging, install, licensing
 
