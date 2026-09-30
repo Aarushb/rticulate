@@ -61,3 +61,23 @@ An automated speech-capture attempt (NVDA log at IO level while the harness drov
 
 1. **Stack: PySide6**, per the kill criteria AND the owner's live walkthrough, for M1 onward. The wx prototype stays in-tree as the reference spike and the revisit vehicle.
 2. M1 (engine core: R worker, LDJSON protocol, golden-file harness) is GUI-agnostic and starts next.
+
+## Addendum: owner-captured NVDA speech logs (2026-09-30, second walkthrough)
+
+The owner captured NVDA's spoken output for both prototypes (speech viewer text) while navigating and editing cells. Parsed side by side:
+
+| Aspect | wxDragon (wxGrid, MSAA path) | PySide6 (QTableView, UIA path) |
+|---|---|---|
+| Moving right | "Column dose: 5mg not selected" (header-first, selection state) | "20mg data item dose column 7" (value-first, role, header) |
+| Moving down | "Row 2: 1.3 not selected" (row header + value) | "7.8 data item 7 row 7" (value, role, row header) |
+| First cell | "Row 1, Column group: g0" (full context) | "0 data item 1 row 1 id column 1" (full context) |
+| Editing | Typed "test" -> announced "Column group: test" | Typed "asdf" -> announced "asdf data item" |
+| Constant filler | "not selected" on every cell | "data item" role on every cell |
+| Repetition artifacts | Present (same cell announced several times in a row) | Present but lighter |
+| Entry announcement | "grid table GridWindow" (internal name leaks) | "table" |
+
+Evaluation: **information parity.** Both announce the header that changed plus the value, context-aware (column header when moving horizontally, row header when moving vertically). The differences are phrasing order (header-first versus value-first), the choice of filler word, and wx's extra repeats plus a "GridWindow" name leak at entry. The owner's two ear tests came out in opposite directions (Qt first, then "wx is slightly better"), which is itself the measurement: the audible gap between the two is within personal-noise territory. ("Infinity has left the playroom" in the Qt log is NVDA Remote session chatter, not an application announcement.)
+
+What does not move: wxGrid still exposes no Grid/Table patterns under UIA, so the Narrator leg of requirement A2 and the automated UIA test contract remain unsatisfiable on the wx path regardless of how good NVDA's legacy path sounds. The trade decision therefore belongs to the owner: keep PySide6 (criteria intact, costs: ~5x memory, heavier packaging), or override for wxDragon and amend A2 (gains: lighter memory, single small exe, possible ear preference; costs: Narrator grid access degraded, no automated UIA grid testing possible).
+
+The stack decision after this addendum: owner's call, both options documented honestly.
