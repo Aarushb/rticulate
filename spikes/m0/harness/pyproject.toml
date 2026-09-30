@@ -1,0 +1,9 @@
+[project]
+name = "m0-harness"
+version = "0.1.0"
+description = "M0 UIA probe harness: drives both bake-off prototypes and records what a screen reader would see"
+requires-python = ">=3.12"
+dependencies = [
+    "pywinauto>=0.6.9",
+    "psutil>=6.0",
+]
