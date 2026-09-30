@@ -36,3 +36,6 @@ htmlcov/
 # --- Editors ---
 .idea/
 .vscode/
+
+# --- Local build tools (portable cmake etc.) ---
+tools/
