@@ -38,6 +38,7 @@ requests <- c(
   '{"op":"analyze","id":2,"analysis":"t_test.independent","dataset":1,"params":{"dv":"extra","group":"group","var_equal":true,"alternative":"two.sided","ci_level":0.95}}',
   '{"op":"eval","id":3,"code":"nrow(df)"}',
   '{"op":"analyze","id":31,"analysis":"correlation","dataset":1,"params":{"x":"extra","y":"group","method":"pearson"}}',
+  '{"op":"analyze","id":43,"analysis":"anova.oneway","dataset":1,"params":{"dv":"extra","group":"group"}}',
   '{"op":"transform","id":4,"dataset":1,"op_name":"compute","params":{"name":"delta","expr":"abs(extra)"}}',
   '{"op":"transform","id":5,"dataset":1,"op_name":"sort","params":{"var":"extra","descending":true}}',
   '{"op":"transform","id":6,"dataset":1,"op_name":"filter","params":{"expr":"group == 1"}}',
@@ -54,8 +55,8 @@ output <- system2(rscript, c("--vanilla", shQuote(worker)),
 
 lines <- output[startsWith(trimws(output), "{")]
 parsed <- lapply(lines, jsonlite::fromJSON, simplifyVector = FALSE)
-if (length(parsed) < 11L) {
-  fail(paste0("expected at least 11 responses, got ", length(parsed)))
+if (length(parsed) < 13L) {
+  fail(paste0("expected at least 13 responses, got ", length(parsed)))
 }
 
 init <- parsed[[1]]
@@ -115,30 +116,89 @@ for (ci in seq_along(cexpected)) {
   }
 }
 
+# one-way ANOVA on the same two groups: F must equal the squared t of the
+# canonical test (F = 3.4626 = (-1.8608)^2), p = .0792, eta-squared = 0.1613.
+# Levene (car) and Shapiro-Wilk notes must both be present with values.
+anova <- parsed[[6]]
+if (!identical(anova$status, "done")) {
+  if (identical(anova$status, "error")) {
+    fail(paste0("anova errored: ", anova$error$message))
+  }
+  fail("anova did not complete")
+}
+if (!grepl("aov", anova$syntax)) fail("anova syntax missing aov")
+arow <- anova$results[[1]]$rows[[1]]
+aexpected <- c(df = 1, sum_sq = 12.482, mean_sq = 12.482,
+               f = 3.4626268, p = 0.0791867)
+for (ai in seq_along(aexpected)) {
+  if (abs(as.numeric(arow[[ai + 1]]) - aexpected[[ai]]) > 1e-4) {
+    fail(sprintf("anova %s: got %.6f, expected %.6f",
+                 names(aexpected)[ai], as.numeric(arow[[ai + 1]]),
+                 aexpected[[ai]]))
+  }
+}
+eta <- anova$results[[2]]$rows[[1]][[1]]
+if (abs(as.numeric(eta) - 0.1613329) > 1e-4) fail("eta-squared wrong")
+note_texts <- vapply(anova$results[
+  vapply(anova$results, function(b) b$kind == "note", logical(1))],
+  function(b) b$text, character(1))
+if (!any(grepl("Levene", note_texts)) ||
+    !any(grepl("0.624", note_texts))) {
+  fail("Levene note missing or wrong")
+}
+if (!any(grepl("Shapiro-Wilk", note_texts)) ||
+    !any(grepl("0.097", note_texts))) {
+  fail("Shapiro note missing or wrong")
+}
+
+# chi-square: the 2x2 treatment/outcome fixture (60, 40 / 30, 70) with
+# Yates gives X-squared = 16.99, df = 1, p = 3.76e-05 by hand;
+# Cramer's V = sqrt(16.99/200) = 0.2914
+chi <- parsed[[12]]
+if (!identical(chi$status, "done")) {
+  if (identical(chi$status, "error")) {
+    fail(paste0("chi-square errored: ", chi$error$message))
+  }
+  fail("chi-square did not complete")
+}
+if (!grepl("chisq[.]test", chi$syntax)) fail("chi syntax missing chisq.test")
+if (!grepl("correct = TRUE", chi$syntax)) fail("chi syntax lost Yates correction")
+chirow <- chi$results[[1]]$rows[[1]]
+chiexpected <- c(x2 = 16.989899, df = 1, p = 3.7579211e-05)
+for (ci in seq_along(chiexpected)) {
+  if (abs(as.numeric(chirow[[ci]]) - chiexpected[[ci]]) > 1e-4) {
+    fail(sprintf("chi-square %s: got %.6g, expected %.6g",
+                 names(chiexpected)[ci], as.numeric(chirow[[ci]]),
+                 chiexpected[[ci]]))
+  }
+}
+vrow <- chi$results[[2]]$rows[[1]]
+if (abs(as.numeric(vrow[[1]]) - 0.2914610) > 1e-4) {
+  fail("Cramer's V wrong")
+}
+
 for (dbg_i in seq_along(parsed)) {
-  cat("DEBUG resp", dbg_i, ":", parsed[[dbg_i]]$status,
-      "id:", format(parsed[[dbg_i]]$id),
-      if (!is.null(parsed[[dbg_i]]$error)) paste("msg:", parsed[[dbg_i]]$error$message) else "",
-      "
+  cat("DBG", dbg_i, parsed[[dbg_i]]$status, format(parsed[[dbg_i]]$id),
+      substr(if (!is.null(parsed[[dbg_i]]$syntax)) parsed[[dbg_i]]$syntax else "", 1, 30), "
 ")
 }
-compute <- parsed[[6]]
+compute <- parsed[[7]]
 if (!identical(compute$status, "done")) fail("compute transform failed")
 if (!grepl("df$delta <- with(df, abs(extra))", compute$syntax, fixed = TRUE)) {
   fail(paste0("compute syntax is not the clean form: ", compute$syntax))
 }
 if (!identical(compute$dataset$n_vars, 3L)) fail("compute should add a variable")
 
-sorted <- parsed[[7]]
+sorted <- parsed[[8]]
 if (!identical(sorted$status, "done")) { if (identical(sorted$status, "error")) fail(paste0("sort errored: ", sorted$error$message)) else fail("sort transform failed") }
 if (!grepl("decreasing = TRUE", sorted$syntax)) fail("sort syntax lost decreasing")
 
-filtered <- parsed[[8]]
+filtered <- parsed[[9]]
 if (!identical(filtered$status, "done")) fail("filter transform failed")
 if (!identical(filtered$dataset$n_rows, 10L)) fail("filter should keep 10 rows")
 if (!identical(filtered$dataset$n_vars, 3L)) fail("filter should keep 3 columns")
 
-final <- parsed[[9]]
+final <- parsed[[10]]
 if (!identical(final$status, "done")) fail("final eval failed")
 if (!identical(final$output, "[1] \"10 3 3.7 3.7\"")) {
   fail(paste0("final state wrong: ", final$output %||% "NULL"))
