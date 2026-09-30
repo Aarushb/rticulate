@@ -155,18 +155,15 @@ handle_eval <- function(id, req) {
       return(.werr("E_VAR_NOT_FOUND", "Sort variable must be a column of the dataset."))
     }
     decreasing <- isTRUE(params$descending)
-    # Built with as.call because bquote cannot splice into the name slot
-    # of a `$` extraction; this deparses to textbook syntax:
+    # The order call is built with as.call (bquote cannot splice into the
+    # name slot of `$`), then spliced into the row-subscript slot with
+    # bquote so the deparsed syntax is textbook:
     #   df <- df[order(df$extra, decreasing = TRUE), ]
-    call <- as.call(list(
-      as.name("<-"), as.name("df"),
-      as.call(list(
-        as.name("["), as.name("df"),
-        as.call(list(
-          as.name("order"),
-          as.call(list(as.name("$"), as.name("df"), as.name(var))),
-          decreasing = decreasing)),
-        missing = NULL))))
+    order_call <- as.call(list(
+      as.name("order"),
+      as.call(list(as.name("$"), as.name("df"), as.name(var))),
+      decreasing = decreasing))
+    call <- bquote(df <- df[.(order_call), ])
     syntax <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
     df <- tryCatch(eval(call), error = function(e) e)
     if (inherits(df, "error")) {
@@ -210,9 +207,12 @@ handle_eval <- function(id, req) {
       as.call(list(as.name("$"), as.name("df"), as.name(name))),
       as.call(list(as.name("with"), as.name("df"), expr))))
     syntax <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
-    df <- tryCatch(eval(call), error = function(e) e)
-    if (inherits(df, "error")) {
-      return(.werr("E_TRANSFORM_FAILED", conditionMessage(df)))
+    # The assignment runs for its side effect on df: an assignment
+    # expression's VALUE is the assigned vector, and taking that as df
+    # would replace the dataset with a bare column.
+    err <- tryCatch({ eval(call); NULL }, error = function(e) e)
+    if (inherits(err, "error")) {
+      return(.werr("E_TRANSFORM_FAILED", conditionMessage(err)))
     }
     df <- .write_back(handle, df)
     summary <- sprintf("Computed variable %s (%s, %d missing).",
