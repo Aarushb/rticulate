@@ -14,7 +14,7 @@ That's the product.
 
 ## The one-sentence pitch
 
-A desktop statistics application, for Windows first, where a blind student and a sighted classmate run the same analyses through the same interface, choosing per-task between point-and-click dialogs and typed R syntax, and where every result arrives as both a navigable, cell-addressable table and a one-sentence spoken summary.
+A desktop statistics application, for Windows first, where a blind student and a sighted classmate run the same analyses through the same interface, choosing per-task between point-and-click dialogs and typed syntax in R or SPSS, and where every result arrives as both a navigable, cell-addressable table and a one-sentence spoken summary.
 
 ## Product decisions
 
@@ -66,15 +66,15 @@ The full procedure map (union of R Commander's menus, PSPP's procedures, and the
 
 ### v1.0
 
-Two-way, repeated-measures (including two within factors), and mixed ANOVA with sphericity corrections and Games-Howell; ANCOVA; logistic regression with diagnostics; Mann-Whitney, Wilcoxon signed-rank, Kruskal-Wallis and Friedman with post hoc families; Cronbach's alpha; distributions module (quantiles, probabilities, plots, sampling); model comparison (AIC/BIC, nested tests); `.spv`-free report export (Word-ready HTML); project save/load.
+Two-way, repeated-measures (including two within factors), and mixed ANOVA with sphericity corrections and Games-Howell; ANCOVA; logistic regression with diagnostics; Mann-Whitney, Wilcoxon signed-rank, Kruskal-Wallis and Friedman with post hoc families; Cronbach's alpha; distributions module (quantiles, probabilities, plots, sampling); model comparison (AIC/BIC, nested tests); `.spv`-free report export (Word-ready HTML); project save/load. **SPSS support (owner decision, 2026-09-29: a course in the program uses SPSS, so this is committed scope)**: every dialog generates SPSS syntax alongside R (valid in the course's real SPSS from day one of the feature), and a PSPP-backed engine executes SPSS syntax in-app for the procedures PSPP covers, marking the rest generation-only. R stays first: v0.1 ships R-only, SPSS generation follows immediately after, PSPP execution completes by v1.0.
 
 ### Later (tracked, not committed)
 
-PCA and factor analysis, clustering, Bayesian modules, SPSS-syntax export (a second generator over the same parameter tree), R Markdown authoring, plugin system shaped like `RcmdrPlugin.*` packages, tactile graphics embossing path.
+PCA and factor analysis, clustering, Bayesian modules, R Markdown authoring, plugin system shaped like `RcmdrPlugin.*` packages, tactile graphics embossing path.
 
 ### Explicit non-goals for v1
 
-Bayesian analysis, multiple imputation, a scripting language other than R, mobile platforms, any server or collaboration model, and an AI assistant. Each is a product of its own; none blocks the core promise.
+Bayesian analysis, multiple imputation, scripting languages beyond R and SPSS syntax, mobile platforms, any server or collaboration model, and an AI assistant. Each is a product of its own; none blocks the core promise.
 
 ## The interface
 
@@ -129,5 +129,5 @@ These are requirements, numbered for reference in tests and reviews.
 1. **Stack approval.** Revised recommendation after your wxDragon challenge: enter M0 with **wxDragon (Rust + wxWidgets 3.3.x) as the lead candidate and PySide6 (Python + Qt 6) as the runner-up**, everything below the GUI (R worker engine, JSON protocol, Prism speech, testing strategy) fixed and identical either way. Your architectural instinct was substantially vindicated by the evidence: native controls put Microsoft's accessibility implementations underneath the app, wxDragon is literally developed by accessibility-community developers (a blind dev shipping an accessible app on it today), and it solves your packaging concern with one small static exe. Where the evidence corrected the framing: Qt's bridge does announce focused-widget state changes on its own, so Prism's role is the same in both stacks, and the labeling burden is materially equal (NVDA's guiHelper exists because wx needs explicit labeling too). The real contest is the custom-drawn widgets, the grid and the editor, and M0 measures that directly. See the spec's section 1.1 for the full two-sided case.
 2. **Windows-first confirm.** macOS and Linux designed-for but unverified until after v0.1. Confirm that's acceptable.
 3. **MVP scope sign-off** as listed under v0.1 above.
-4. **SPSS syntax export**: I've placed it in "later" since your coursework is R-based; if you know courses that would need SPSS syntax, it changes the generator layer's priority (not the engine).
-5. **Name**: "stataccess" is the working title from the repo. Rename is free now and expensive later.
+4. **SPSS support**: resolved by owner decision on 2026-09-29. A course in the program uses SPSS, so both R and SPSS are committed scope; order per the owner is free, and the plan is R first (v0.1), SPSS syntax generation immediately after, PSPP-backed SPSS execution by v1.0 (spec section 1.3).
+5. **Name**: resolved for now. Renaming is genuinely cheap until release (a repo setting plus find-and-replace; GitHub redirects old URLs), so "stataccess" stays as the working title and a rename remains a five-minute job whenever inspiration strikes.
