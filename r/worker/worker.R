@@ -335,6 +335,97 @@ handle_eval <- function(id, req) {
       spoken_summary = summary))
   },
 
+  regression.linear = function(id, req) {
+    df <- .worker$datasets[[as.character(req$dataset)]]
+    if (is.null(df)) {
+      return(.werr(id, "E_NO_DATASET", "No dataset loaded with that handle."))
+    }
+    dv <- req$params$dv
+    ivs <- unlist(req$params$ivs)
+    if (is.null(dv) || !dv %in% names(df)) {
+      return(.werr(id, "E_VAR_NOT_FOUND",
+          "Dependent variable must be a column of the dataset."))
+    }
+    if (is.null(ivs) || length(ivs) == 0 ||
+        !all(ivs %in% names(df))) {
+      return(.werr(id, "E_VAR_NOT_FOUND",
+          "Every predictor must be a column of the dataset."))
+    }
+    x_num <- suppressWarnings(as.numeric(df[[dv]]))
+    if (all(is.na(x_num))) {
+      return(.werr(id, "E_VAR_TYPE",
+          paste0("Variable '", dv, "' is not numeric.")))
+    }
+    # Right side folds left: extra ~ age + dose builds as
+    # extra ~ (age + dose) with + left-associative, matching course syntax.
+    d_var <- function(v) as.call(list(as.name("$"), as.name("df"), as.name(v)))
+    rhs <- d_var(ivs[1])
+    if (length(ivs) > 1) {
+      for (k in 2:length(ivs)) {
+        rhs <- as.call(list(as.name("+"), rhs, d_var(ivs[k])))
+      }
+    }
+    formula_call <- as.call(list(
+      as.name("~"), d_var(dv), rhs))
+    call <- as.call(list(
+      as.call(list(as.name("::"), as.name("stats"), as.name("lm"))),
+      formula_call))
+    syntax <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
+    fit <- tryCatch(eval(call), error = function(e) e)
+    if (inherits(fit, "error")) {
+      return(.werr(id, "E_ANALYSIS_FAILED", conditionMessage(fit)))
+    }
+    s <- summary(fit)
+    coef_mat <- s$coefficients
+    coef_rows <- lapply(seq_len(nrow(coef_mat)), function(i) {
+      # Terms carry the codegen's df$ prefix; the display name drops it.
+      term <- sub("^df[$]", "", rownames(coef_mat)[i])
+      list(term, as.numeric(coef_mat[i, 1]),
+           as.numeric(coef_mat[i, 2]), as.numeric(coef_mat[i, 3]),
+           as.numeric(coef_mat[i, 4]))
+    })
+    coef_table <- list(
+      kind = "table",
+      title = "Coefficients",
+      columns = list(
+        list(name = "term", label = "term", type = "string"),
+        list(name = "estimate", label = "Estimate", type = "number", fmt = ".3f"),
+        list(name = "std_error", label = "Std. Error", type = "number", fmt = ".3f"),
+        list(name = "t", label = "t", type = "number", fmt = ".2f"),
+        list(name = "p", label = "p", type = "number", fmt = "p")),
+      rows = coef_rows)
+
+    r2 <- unname(s$r.squared)
+    adj <- unname(s$adj.r.squared)
+    fstat <- s$fstatistic
+    has_f <- !is.null(fstat)
+    f_val <- if (has_f) unname(fstat[1]) else NULL
+    df1 <- if (has_f) unname(fstat[2]) else NULL
+    df2 <- if (has_f) unname(fstat[3]) else NULL
+    p_val <- if (has_f) pf(fstat[1], fstat[2], fstat[3], lower.tail = FALSE) else NULL
+    fit_table <- list(
+      kind = "table",
+      title = "Model fit",
+      columns = list(
+        list(name = "r_squared", label = "R-squared", type = "number", fmt = ".3f"),
+        list(name = "adj_r_squared", label = "Adjusted R-squared", type = "number", fmt = ".3f"),
+        list(name = "F", label = "F", type = "number", fmt = ".2f"),
+        list(name = "df1", label = "df (model)", type = "integer"),
+        list(name = "df2", label = "df (residual)", type = "integer"),
+        list(name = "p", label = "p", type = "number", fmt = "p")),
+      rows = list(list(r2, adj, f_val, df1, df2, p_val)))
+
+    p_txt <- if (is.null(p_val)) "p unavailable" else if (p_val < 0.001) "p < .001" else sprintf("p = %.3f", p_val)
+    summary <- sprintf(
+      "Linear regression of %s on %s: R-squared = %.2f, %s%s. %d observations.",
+      dv, paste(ivs, collapse = ", "), r2,
+      if (has_f) sprintf("F(%d, %d) = %.2f, ", df1, df2, f_val) else "",
+      p_txt, nobs(fit))
+    .wout(list(id = id, status = "done", syntax = syntax, results = list(
+      coef_table, fit_table),
+      spoken_summary = summary))
+  },
+
   chisq.independence = function(id, req) {
     df <- .worker$datasets[[as.character(req$dataset)]]
     if (is.null(df)) {
