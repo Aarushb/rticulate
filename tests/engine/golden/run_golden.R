@@ -37,6 +37,7 @@ requests <- c(
          jsonlite::toJSON(session, auto_unbox = TRUE), "}"),
   '{"op":"analyze","id":2,"analysis":"t_test.independent","dataset":1,"params":{"dv":"extra","group":"group","var_equal":true,"alternative":"two.sided","ci_level":0.95}}',
   '{"op":"eval","id":3,"code":"nrow(df)"}',
+  '{"op":"analyze","id":31,"analysis":"correlation","dataset":1,"params":{"x":"extra","y":"group","method":"pearson"}}',
   '{"op":"transform","id":4,"dataset":1,"op_name":"compute","params":{"name":"delta","expr":"abs(extra)"}}',
   '{"op":"transform","id":5,"dataset":1,"op_name":"sort","params":{"var":"extra","descending":true}}',
   '{"op":"transform","id":6,"dataset":1,"op_name":"filter","params":{"expr":"group == 1"}}',
@@ -51,8 +52,8 @@ output <- system2(rscript, c("--vanilla", shQuote(worker)),
 
 lines <- output[startsWith(trimws(output), "{")]
 parsed <- lapply(lines, jsonlite::fromJSON, simplifyVector = FALSE)
-if (length(parsed) < 8L) {
-  fail(paste0("expected at least 8 responses, got ", length(parsed)))
+if (length(parsed) < 9L) {
+  fail(paste0("expected at least 9 responses, got ", length(parsed)))
 }
 
 init <- parsed[[1]]
@@ -91,23 +92,44 @@ if (!identical(evalr$status, "done") || !grepl("20", evalr$output %||% "")) {
   fail("eval nrow(df) should print 20")
 }
 
-compute <- parsed[[5]]
+# correlation: extra versus the group codes (1/2). r is the point-biserial
+# of the t-test in the coding direction: r = +0.4017, p = .0792, and the
+# t statistic matches the canonical t in magnitude.
+corr <- parsed[[5]]
+if (!identical(corr$status, "done")) {
+  if (identical(corr$status, "error")) {
+    fail(paste0("correlation errored: ", corr$error$message))
+  }
+  fail("correlation did not complete")
+}
+if (!grepl("cor[.]test", corr$syntax)) fail("correlation syntax missing cor.test")
+crow <- corr$results[[1]]$rows[[1]]
+cexpected <- c(r = 0.4016626, t = 1.8608135, df = 18, p = 0.0791867,
+               ci_low = -0.0496903, ci_high = 0.7167800)
+for (ci in seq_along(cexpected)) {
+  if (abs(as.numeric(crow[[ci]]) - cexpected[[ci]]) > 1e-4) {
+    fail(sprintf("correlation %s: got %.6f, expected %.6f",
+                 names(cexpected)[ci], as.numeric(crow[[ci]]), cexpected[[ci]]))
+  }
+}
+
+compute <- parsed[[6]]
 if (!identical(compute$status, "done")) fail("compute transform failed")
 if (!grepl("df$delta <- with(df, abs(extra))", compute$syntax, fixed = TRUE)) {
   fail(paste0("compute syntax is not the clean form: ", compute$syntax))
 }
 if (!identical(compute$dataset$n_vars, 3L)) fail("compute should add a variable")
 
-sorted <- parsed[[6]]
+sorted <- parsed[[7]]
 if (!identical(sorted$status, "done")) { if (identical(sorted$status, "error")) fail(paste0("sort errored: ", sorted$error$message)) else fail("sort transform failed") }
 if (!grepl("decreasing = TRUE", sorted$syntax)) fail("sort syntax lost decreasing")
 
-filtered <- parsed[[7]]
+filtered <- parsed[[8]]
 if (!identical(filtered$status, "done")) fail("filter transform failed")
 if (!identical(filtered$dataset$n_rows, 10L)) fail("filter should keep 10 rows")
 if (!identical(filtered$dataset$n_vars, 3L)) fail("filter should keep 3 columns")
 
-final <- parsed[[8]]
+final <- parsed[[9]]
 if (!identical(final$status, "done")) fail("final eval failed")
 if (!identical(final$output, "[1] \"10 3 3.7 3.7\"")) {
   fail(paste0("final state wrong: ", final$output %||% "NULL"))
