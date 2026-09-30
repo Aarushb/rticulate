@@ -22,6 +22,42 @@ pub enum UiEvent {
         blocks: Vec<ResultBlock>,
     },
     AnalysisFailed(String),
+    TransformDone {
+        summary: String,
+        syntax: String,
+        dataset: DatasetInfo,
+    },
+}
+
+/// The data-management transforms (M2): each maps to one worker op that
+/// returns generated base-R syntax plus the updated dataset metadata.
+#[derive(Debug, Clone)]
+pub enum TransformKind {
+    Sort { var: String, descending: bool },
+    Filter { expr: String },
+    Compute { name: String, expr: String },
+}
+
+impl TransformKind {
+    pub fn op_name(&self) -> &'static str {
+        match self {
+            TransformKind::Sort { .. } => "sort",
+            TransformKind::Filter { .. } => "filter",
+            TransformKind::Compute { .. } => "compute",
+        }
+    }
+
+    pub fn params(&self) -> serde_json::Value {
+        match self {
+            TransformKind::Sort { var, descending } => {
+                serde_json::json!({"var": var, "descending": descending})
+            }
+            TransformKind::Filter { expr } => serde_json::json!({"expr": expr}),
+            TransformKind::Compute { name, expr } => {
+                serde_json::json!({"name": name, "expr": expr})
+            }
+        }
+    }
 }
 
 /// Commands the UI thread hands to the engine thread.
@@ -29,10 +65,10 @@ pub enum UiEvent {
 pub enum Cmd {
     LoadData(PathBuf),
     AnalyzeIndependentTTest {
-        dataset: u64,
         dv: String,
         group: String,
     },
+    Transform(TransformKind),
 }
 
 pub struct EngineHost {
@@ -119,7 +155,45 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                     Err(e) => push(&sink, UiEvent::LoadFailed(e.to_string())),
                 }
             }
-            Cmd::AnalyzeIndependentTTest { dataset: _, dv, group } => {
+            Cmd::Transform(kind) => {
+                let dataset = latest_dataset.as_ref().map(|(id, _)| *id).unwrap_or(0);
+                let resp = sup.request(engine::protocol::Request::Transform {
+                    dataset,
+                    op_name: kind.op_name().into(),
+                    params: kind.params(),
+                });
+                match resp {
+                    Ok(r) => match r.status {
+                        engine::protocol::ResponseStatus::Done {
+                            syntax, dataset, spoken_summary, ..
+                        } => match dataset {
+                            Some(info) => push(
+                                &sink,
+                                UiEvent::TransformDone {
+                                    summary: spoken_summary.unwrap_or_default(),
+                                    syntax,
+                                    dataset: info,
+                                },
+                            ),
+                            None => push(
+                                &sink,
+                                UiEvent::AnalysisFailed(
+                                    "transform returned no dataset metadata".into(),
+                                ),
+                            ),
+                        },
+                        engine::protocol::ResponseStatus::Error { error } => {
+                            push(&sink, UiEvent::AnalysisFailed(error.message))
+                        }
+                        other => push(
+                            &sink,
+                            UiEvent::AnalysisFailed(format!("unexpected reply: {other:?}")),
+                        ),
+                    },
+                    Err(e) => push(&sink, UiEvent::AnalysisFailed(e.to_string())),
+                }
+            }
+            Cmd::AnalyzeIndependentTTest { dv, group } => {
                 let dataset = latest_dataset
                     .as_ref()
                     .map(|(id, _)| *id)

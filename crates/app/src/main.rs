@@ -14,14 +14,18 @@ use engine::protocol::{DatasetInfo, ResultBlock};
 use live_region::announce;
 use wxdragon::event::WebViewEvents;
 use wxdragon::prelude::*;
-use wxdragon::widgets::{WebView, WebViewBackend};
+use wxdragon::widgets::list_ctrl::{ListColumnFormat, ListCtrlStyle};
+use wxdragon::widgets::{ListCtrl, WebView, WebViewBackend};
 
-use worker_host::{Cmd, EngineHost, UiEvent};
+use worker_host::{Cmd, EngineHost, TransformKind, UiEvent};
 
 const ID_OPEN: i32 = 3001;
 const ID_EXIT: i32 = 3002;
 const ID_TTEST: i32 = 3003;
 const ID_SHORTCUTS: i32 = 3004;
+const ID_SORT: i32 = 3006;
+const ID_FILTER: i32 = 3007;
+const ID_COMPUTE: i32 = 3008;
 const ID_JUMP_RESULTS: i32 = 3005;
 
 struct AppState {
@@ -153,11 +157,34 @@ fn main() {
             announcer: Mutex::new(Some(announcer)),
         });
 
+        // --- Data + Variables pages ------------------------------------
+        let notebook = Notebook::builder(&panel).build();
+        let data_page = Panel::builder(&notebook).build();
+        let vars_page = Panel::builder(&notebook).build();
+
         // --- Data grid (the editing surface; native, MSAA-announced) ----
-        let grid = Grid::builder(&panel).build();
+        let grid = Grid::builder(&data_page).build();
         grid.create_grid(1, 1, GridSelectionMode::Cells);
         grid.set_col_label_value(0, "value");
         grid.set_row_label_value(0, "1");
+        let data_sizer = BoxSizer::builder(Orientation::Vertical).build();
+        data_sizer.add(&grid, 1, SizerFlag::Expand | SizerFlag::All, 0);
+        data_page.set_sizer(data_sizer, true);
+
+        // --- Variable view (read-only, native list = solid a11y) --------
+        let vars_list = ListCtrl::builder(&vars_page)
+            .with_style(ListCtrlStyle::Report)
+            .build();
+        vars_list.insert_column(0, "Name", ListColumnFormat::Left, 160);
+        vars_list.insert_column(1, "Type", ListColumnFormat::Left, 100);
+        vars_list.insert_column(2, "Missing", ListColumnFormat::Right, 90);
+        vars_list.insert_column(3, "Label", ListColumnFormat::Left, 220);
+        let vars_sizer = BoxSizer::builder(Orientation::Vertical).build();
+        vars_sizer.add(&vars_list, 1, SizerFlag::Expand | SizerFlag::All, 0);
+        vars_page.set_sizer(vars_sizer, true);
+
+        notebook.add_page(&data_page, "Data", true, None);
+        notebook.add_page(&vars_page, "Variables", false, None);
 
         // --- Results pane (HTML in an embedded web view; Edge only) ----
         let webview = if WebView::is_backend_available(WebViewBackend::Edge) {
@@ -185,7 +212,7 @@ fn main() {
         let editor = StyledTextCtrl::builder(&panel).build();
         editor.set_text("# Generated code appears here as analyses run.\n");
 
-        sizer.add(&grid, 3, SizerFlag::Expand | SizerFlag::All, 4);
+        sizer.add(&notebook, 3, SizerFlag::Expand | SizerFlag::All, 4);
         if let Some(ref wv) = webview {
             sizer.add(wv, 2, SizerFlag::Expand | SizerFlag::All, 4);
         }
@@ -206,6 +233,15 @@ fn main() {
                 "Compare two group means",
             )
             .build();
+        let data_menu = Menu::builder()
+            .append_item(ID_SORT, "&Sort cases...", "Sort rows by a variable")
+            .append_item(ID_FILTER, "&Filter cases...", "Keep only rows matching a condition")
+            .append_item(
+                ID_COMPUTE,
+                "Compute variable...",
+                "Create a new variable from an R expression",
+            )
+            .build();
         let view_menu = Menu::builder()
             .append_item(
                 ID_JUMP_RESULTS,
@@ -222,6 +258,7 @@ fn main() {
             .build();
         let menu_bar = MenuBar::builder()
             .append(file_menu, "&File")
+            .append(data_menu, "&Data")
             .append(stats_menu, "&Statistics")
             .append(view_menu, "&View")
             .append(help_menu, "&Help")
@@ -292,7 +329,6 @@ fn main() {
                         return;
                     }
                     state_run.host.send(Cmd::AnalyzeIndependentTTest {
-                        dataset: 0,
                         dv: dv_name,
                         group: group_name,
                     });
@@ -307,6 +343,161 @@ fn main() {
                 s.add(&dv, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 s.add(&group_label, 0, SizerFlag::All, 4);
                 s.add(&group, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                let buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                buttons.add(&ok, 0, SizerFlag::All, 4);
+                buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+            ID_SORT => {
+                let Some(info) = state_open.dataset.lock().ok().and_then(|g| g.clone())
+                else {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                };
+                let dialog =
+                    Dialog::builder(&frame, "Sort Cases").with_size(420, 200).build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+                let var_label =
+                    StaticText::builder(&dialog).with_label("Sort by variable:").build();
+                let var = ComboBox::builder(&dialog).build();
+                for v in &info.variables {
+                    var.append(&v.name);
+                }
+                var.set_selection(0);
+                let order_label =
+                    StaticText::builder(&dialog).with_label("Order:").build();
+                let order = ComboBox::builder(&dialog).build();
+                order.append("Ascending");
+                order.append("Descending");
+                order.set_selection(0);
+                let ok = Button::builder(&dialog).with_label("Sort").build();
+                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let var_c = var.clone();
+                let order_c = order.clone();
+                ok.on_click(move |_| {
+                    let name = var_c.get_value();
+                    if name.is_empty() {
+                        return;
+                    }
+                    state_run.host.send(Cmd::Transform(TransformKind::Sort {
+                        var: name,
+                        descending: order_c.get_selection() == Some(1),
+                    }));
+                    dialog_ok.end_modal(5100);
+                });
+                {
+                    let d = dialog.clone();
+                    cancel.on_click(move |_| d.end_modal(5101));
+                }
+                s.add(&var_label, 0, SizerFlag::All, 4);
+                s.add(&var, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&order_label, 0, SizerFlag::All, 4);
+                s.add(&order, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                let buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                buttons.add(&ok, 0, SizerFlag::All, 4);
+                buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+            ID_FILTER => {
+                let have = state_open.dataset.lock().ok().and_then(|g| g.clone()).is_some();
+                if !have {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                }
+                let dialog =
+                    Dialog::builder(&frame, "Filter Cases").with_size(520, 220).build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+                s.add(
+                    &StaticText::builder(&dialog)
+                        .with_label("Keep rows where (R condition):")
+                        .build(),
+                    0,
+                    SizerFlag::All,
+                    4,
+                );
+                let cond = TextCtrl::builder(&dialog).build();
+                s.add(&cond, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(
+                    &StaticText::builder(&dialog)
+                        .with_label("Example: group == 1")
+                        .build(),
+                    0,
+                    SizerFlag::All,
+                    4,
+                );
+                let ok = Button::builder(&dialog).with_label("Apply filter").build();
+                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let cond_c = cond.clone();
+                ok.on_click(move |_| {
+                    let expr = cond_c.get_value();
+                    if expr.trim().is_empty() {
+                        return;
+                    }
+                    state_run
+                        .host
+                        .send(Cmd::Transform(TransformKind::Filter { expr }));
+                    dialog_ok.end_modal(5100);
+                });
+                {
+                    let d = dialog.clone();
+                    cancel.on_click(move |_| d.end_modal(5101));
+                }
+                let buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                buttons.add(&ok, 0, SizerFlag::All, 4);
+                buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+            ID_COMPUTE => {
+                let have = state_open.dataset.lock().ok().and_then(|g| g.clone()).is_some();
+                if !have {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                }
+                let dialog =
+                    Dialog::builder(&frame, "Compute Variable").with_size(520, 240).build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+                let name_label =
+                    StaticText::builder(&dialog).with_label("New variable name:").build();
+                let name = TextCtrl::builder(&dialog).build();
+                let expr_label =
+                    StaticText::builder(&dialog).with_label("R expression:").build();
+                let expr = TextCtrl::builder(&dialog).build();
+                s.add(&name_label, 0, SizerFlag::All, 4);
+                s.add(&name, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&expr_label, 0, SizerFlag::All, 4);
+                s.add(&expr, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                let ok = Button::builder(&dialog).with_label("Compute").build();
+                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let name_c = name.clone();
+                let expr_c = expr.clone();
+                ok.on_click(move |_| {
+                    let var_name = name_c.get_value();
+                    let expression = expr_c.get_value();
+                    if var_name.trim().is_empty() || expression.trim().is_empty() {
+                        return;
+                    }
+                    state_run.host.send(Cmd::Transform(TransformKind::Compute {
+                        name: var_name,
+                        expr: expression,
+                    }));
+                    dialog_ok.end_modal(5100);
+                });
+                {
+                    let d = dialog.clone();
+                    cancel.on_click(move |_| d.end_modal(5101));
+                }
                 let buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 buttons.add(&ok, 0, SizerFlag::All, 4);
                 buttons.add(&cancel, 0, SizerFlag::All, 4);
@@ -392,9 +583,10 @@ fn main() {
                             0,
                         );
                         if let Ok(mut slot) = state_pump.dataset.lock() {
-                            *slot = Some(info);
+                            *slot = Some(info.clone());
                         }
                         fill_grid(&grid, &state_pump);
+                        fill_vars(&vars_list, &info);
                     }
                     UiEvent::LoadFailed(msg) => {
                         say(&format!("Load failed: {msg}"));
@@ -425,6 +617,26 @@ fn main() {
                         say(&format!("Analysis failed: {msg}"));
                         frame.set_status_text(&format!("Analysis failed: {msg}"), 0);
                     }
+                    UiEvent::TransformDone {
+                        summary,
+                        syntax,
+                        dataset,
+                    } => {
+                        say(&format!(
+                            "{summary} Generated code shown in Syntax."
+                        ));
+                        if let Ok(mut slot) = state_pump.dataset.lock() {
+                            *slot = Some(dataset.clone());
+                        }
+                        fill_grid(&grid, &state_pump);
+                        fill_vars(&vars_list, &dataset);
+                        editor.set_text(&format!(
+                            "# Generated code for the last transform
+{syntax}
+"
+                        ));
+                        frame.set_status_text(&summary, 0);
+                    }
                 }
             }
         });
@@ -441,6 +653,22 @@ fn main() {
 /// Fill the grid from the CSV the user opened. The GUI reads the same file
 /// the worker loaded: the file is the shared truth, per the spec's data
 /// model (session files are the boundary, not per-cell protocol calls).
+fn fill_vars(list: &ListCtrl, info: &DatasetInfo) {
+    list.delete_all_items();
+    for (i, v) in info.variables.iter().enumerate() {
+        let idx = list.insert_item(i as i64, &v.name, None);
+        let _ = idx;
+        list.set_item_text_by_column(i as i64, 0, &v.name);
+        list.set_item_text_by_column(i as i64, 1, &v.var_type);
+        list.set_item_text_by_column(i as i64, 2, &v.missing.to_string());
+        list.set_item_text_by_column(
+            i as i64,
+            3,
+            v.label.as_deref().unwrap_or(""),
+        );
+    }
+}
+
 fn fill_grid(grid: &Grid, state: &AppState) {
     let path = match state.csv_path.lock().ok().and_then(|g| g.clone()) {
         Some(p) => p,
