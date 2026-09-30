@@ -78,6 +78,11 @@ pub enum ResponseStatus {
         spoken_summary: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output: Option<String>,
+        /// Transforms return the updated dataset metadata (a compute adds a
+        /// variable; a filter changes the row count) so the UI can refresh
+        /// its views without a second round trip.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dataset: Option<DatasetInfo>,
     },
     Error {
         #[serde(rename = "error")]

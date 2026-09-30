@@ -191,6 +191,34 @@ impl AnalysisClient {
         }
     }
 
+    /// Run a transform (sort/filter/compute/...) on a loaded dataset.
+    /// Returns the generated syntax and the updated dataset metadata.
+    pub fn transform(
+        &mut self,
+        dataset: u64,
+        op_name: &str,
+        params: serde_json::Value,
+    ) -> Result<(String, Option<crate::protocol::DatasetInfo>), EngineError> {
+        let resp = self.request(
+            Request::Transform {
+                dataset,
+                op_name: op_name.into(),
+                params,
+            },
+            |_, _| {},
+        )?;
+        match resp.status {
+            ResponseStatus::Done { syntax, dataset, .. } => Ok((syntax, dataset)),
+            ResponseStatus::Error { error } => Err(EngineError::Worker {
+                code: error.code,
+                message: error.message,
+            }),
+            other => Err(EngineError::Protocol(format!(
+                "expected done, got {other:?}"
+            ))),
+        }
+    }
+
     pub fn shutdown(mut self) {
         let _ = self.send(&Request::Shutdown, 0);
         let _ = self.stdin.flush();
