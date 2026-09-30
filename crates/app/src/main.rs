@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use engine::protocol::{DatasetInfo, ResultBlock};
 use live_region::announce;
+use wxdragon::event::WebViewEvents;
 use wxdragon::prelude::*;
 use wxdragon::widgets::{WebView, WebViewBackend};
 
@@ -59,6 +60,14 @@ fn results_shell() -> String {
 <body>
 <h1 id="results-top" tabindex="-1">Results</h1>
 <div id="results"></div>
+<script>
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (window.sta) { window.sta.postMessage('escape'); }
+  }
+});
+</script>
 </body></html>"#,
     )
 }
@@ -156,6 +165,16 @@ fn main() {
                 .with_backend(WebViewBackend::Edge)
                 .build();
             wv.enable_browser_accelerator_keys(false);
+            wv.add_script_message_handler("sta");
+            // Escape inside the results pane posts back to the app, which
+            // returns focus to the grid: the pane is a deliberate stop,
+            // never a trap (WebView2 consumes keys while focused).
+            let grid_for_escape = grid.clone();
+            wv.on_script_message_received(move |event| {
+                if event.get_string().as_deref() == Some("escape") {
+                    grid_for_escape.set_focus();
+                }
+            });
             wv.set_page(&results_shell(), "");
             Some(wv)
         } else {
