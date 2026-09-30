@@ -42,6 +42,8 @@ requests <- c(
   '{"op":"transform","id":5,"dataset":1,"op_name":"sort","params":{"var":"extra","descending":true}}',
   '{"op":"transform","id":6,"dataset":1,"op_name":"filter","params":{"expr":"group == 1"}}',
   '{"op":"eval","id":7,"code":"paste(nrow(df), ncol(df), df$extra[1], df$delta[1])"}',
+  '{"op":"load_data","id":41,"path":"tests/engine/golden/fixtures/treatment_outcome.csv"}',
+  '{"op":"analyze","id":42,"analysis":"chisq.independence","dataset":2,"params":{"row":"treatment","col":"outcome","correct":true}}',
   '{"op":"shutdown"}'
 )
 
@@ -52,8 +54,8 @@ output <- system2(rscript, c("--vanilla", shQuote(worker)),
 
 lines <- output[startsWith(trimws(output), "{")]
 parsed <- lapply(lines, jsonlite::fromJSON, simplifyVector = FALSE)
-if (length(parsed) < 9L) {
-  fail(paste0("expected at least 9 responses, got ", length(parsed)))
+if (length(parsed) < 11L) {
+  fail(paste0("expected at least 11 responses, got ", length(parsed)))
 }
 
 init <- parsed[[1]]
@@ -113,6 +115,13 @@ for (ci in seq_along(cexpected)) {
   }
 }
 
+for (dbg_i in seq_along(parsed)) {
+  cat("DEBUG resp", dbg_i, ":", parsed[[dbg_i]]$status,
+      "id:", format(parsed[[dbg_i]]$id),
+      if (!is.null(parsed[[dbg_i]]$error)) paste("msg:", parsed[[dbg_i]]$error$message) else "",
+      "
+")
+}
 compute <- parsed[[6]]
 if (!identical(compute$status, "done")) fail("compute transform failed")
 if (!grepl("df$delta <- with(df, abs(extra))", compute$syntax, fixed = TRUE)) {
