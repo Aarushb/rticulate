@@ -1,0 +1,215 @@
+# stataccess R worker: protocol v1 loop.
+#
+# Speaks line-delimited JSON on stdin/stdout (docs/TECHNICAL_SPEC.md
+# section 4). The worker is the single source of truth for code
+# generation: the GUI sends an analysis id plus typed parameters, this
+# script builds the R call, deparses it, and returns the exact code with
+# the results. Runs under `Rscript --vanilla worker.R` in two modes:
+# persistent (one process per app instance) and stateless (one batch per
+# invocation, used by the golden-file tests).
+#
+# Only base R + jsonlite are required for the protocol loop itself.
+
+olland <- NULL
+
+.worker <- new.env(parent = emptyenv())
+.worker$datasets <- list()
+.worker$next_dataset_id <- 1L
+
+.wlog <- function(...) {
+  cat(..., "\n", sep = "", file = stdout())
+  flush.console()
+}
+
+.werr <- function(code, message, recoverable = TRUE) {
+  .wlog(jsonlite::toJSON(list(
+    status = "error",
+    error = list(code = code, message = message, recoverable = recoverable)
+  ), auto_unbox = TRUE, null = "null"))
+}
+
+.wout <- function(payload) {
+  .wlog(jsonlite::toJSON(payload, auto_unbox = TRUE, null = "null",
+                          digits = NA))
+}
+
+# --- dataset loading -------------------------------------------------------
+
+.read_meta <- function(meta_path) {
+  if (is.null(meta_path) || !nzchar(meta_path) || !file.exists(meta_path)) {
+    return(list())
+  }
+  tryCatch(jsonlite::fromJSON(meta_path, simplifyVector = FALSE),
+           error = function(e) list())
+}
+
+.var_info <- function(x, name, label) {
+  vtype <- switch(class(x)[1],
+    numeric = "numeric", integer = "integer", factor = "factor",
+    character = "character", Date = "date", POSIXct = "date", "character")
+  list(name = name, type = vtype, missing = sum(is.na(x)),
+       label = if (is.null(label)) NULL else label)
+}
+
+handle_load_data <- function(id, req) {
+  path <- req$path
+  if (!file.exists(path)) {
+    return(.werr("E_FILE_NOT_FOUND",
+                 paste0("File not found: ", path)))
+  }
+  df <- tryCatch(
+    utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE),
+    error = function(e) NULL)
+  if (is.null(df)) {
+    return(.werr("E_READ_FAILED",
+                 paste0("Could not read file as CSV: ", path)))
+  }
+  meta <- .read_meta(req$meta_path)
+  labels <- if (!is.null(meta$labels)) meta$labels else list()
+
+  handle <- as.character(.worker$next_dataset_id)
+  .worker$next_dataset_id <- .worker$next_dataset_id + 1L
+  .worker$datasets[[handle]] <- df
+
+  vars <- lapply(names(df), function(nm) {
+    .var_info(df[[nm]], nm, labels[[nm]])
+  })
+  .wout(list(id = id, status = "dataset", dataset = list(
+    n_rows = nrow(df), n_vars = ncol(df), variables = vars,
+    handle = handle)))
+}
+
+# --- user eval -------------------------------------------------------------
+
+handle_eval <- function(id, req) {
+  code <- req$code
+  env <- if (!is.null(.worker$datasets) && length(.worker$datasets) > 0) {
+    e <- new.env(parent = globalenv())
+    for (h in names(.worker$datasets)) {
+      # Expose the most recent dataset as `df`, a course-friendly default.
+      assign("df", .worker$datasets[[h]], envir = e)
+    }
+    e
+  } else {
+    new.env(parent = globalenv())
+  }
+  output <- paste(capture.output(
+    result <- withCallingHandlers(
+      eval(parse(text = code), envir = env),
+      warning = function(w) { invokeRestart("muffleWarning") })
+  ), collapse = "\n")
+  # Console semantics: a top-level value prints, like the R prompt would.
+  if (!is.null(result) && !identical(result, invisible(NULL))) {
+    printed <- paste(capture.output(print(result)), collapse = "\n")
+    output <- if (nzchar(output)) paste(output, printed, sep = "\n") else printed
+  }
+  .wout(list(id = id, status = "done", syntax = "", results = list(),
+             output = output))
+}
+
+# --- analyses (the registry grows as milestones land) ----------------------
+
+.registry <- list(
+  t_test.independent = function(id, req) {
+    df <- .worker$datasets[[as.character(req$dataset)]]
+    if (is.null(df)) return(.werr("E_NO_DATASET",
+        "No dataset loaded with that handle.", recoverable = TRUE))
+    dv <- req$params$dv; group <- req$params$group
+    if (is.null(dv) || is.null(group) ||
+        !all(c(dv, group) %in% names(df))) {
+      return(.werr("E_VAR_NOT_FOUND",
+          "Test and grouping variables must be columns of the dataset."))
+    }
+    x_num <- suppressWarnings(as.numeric(df[[dv]]))
+    if (all(is.na(x_num))) {
+      return(.werr("E_VAR_TYPE",
+          paste0("Variable '", dv, "' is not numeric.")))
+    }
+    alternative <- req$params$alternative %||% "two.sided"
+    var_equal <- req$params$var_equal %||% TRUE
+    ci <- req$params$ci_level %||% 0.95
+
+    call <- bquote(stats::t.test(
+      formula = .(as.name(dv)) ~ .(as.name(group)),
+      data = df, alternative = .(alternative),
+      var.equal = .(var_equal), conf.level = .(ci)))
+    code <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
+
+    fit <- tryCatch(eval(call), error = function(e) e)
+    if (inherits(fit, "error")) {
+      return(.werr("E_ANALYSIS_FAILED", conditionMessage(fit)))
+    }
+    ci_row <- as.numeric(fit$conf.int)
+    est <- unname(fit$estimate)
+    rows <- list(list(
+      unname(fit$statistic), unname(fit$parameter), unname(fit$p.value),
+      est[1], est[2], ci_row[1], ci_row[2]))
+    columns <- list(
+      list(name = "t", label = "t", type = "number", fmt = ".3f"),
+      list(name = "df", label = "df", type = "number"),
+      list(name = "p", label = "p", type = "number", fmt = "p"),
+      list(name = "mean1", label = "mean (group 1)", type = "number", fmt = ".2f"),
+      list(name = "mean2", label = "mean (group 2)", type = "number", fmt = ".2f"),
+      list(name = "ci_low", label = "95% CI lower", type = "number", fmt = ".3f"),
+      list(name = "ci_high", label = "95% CI upper", type = "number", fmt = ".3f"))
+    p <- unname(fit$p.value)
+    direction <- if (est[1] > est[2]) "higher" else "lower"
+    summary <- sprintf(
+      "Independent samples t-test: t(%.1f) = %.2f, %s; means %.2f versus %.2f, the first group scored %s.",
+      unname(fit$parameter), unname(fit$statistic),
+      if (p < 0.001) "p < .001" else sprintf("p = %.3f", p),
+      est[1], est[2], direction)
+    .wout(list(id = id, status = "done", syntax = code, results = list(
+      list(kind = "table",
+           title = "Independent Samples T-Test",
+           columns = columns, rows = rows)),
+      spoken_summary = summary))
+  }
+)
+
+`%||%` <- function(a, b) if (is.null(a)) b else a
+
+# --- dispatch loop ----------------------------------------------------------
+
+handle_line <- function(line) {
+  req <- tryCatch(jsonlite::fromJSON(line, simplifyVector = FALSE),
+                  error = function(e) NULL)
+  if (is.null(req)) return(.werr("E_BAD_JSON", "Request line is not valid JSON."))
+  id <- req$id
+  op <- req$op
+  switch(op,
+    init = .wout(list(status = "init_ok", engine = list(
+      r = paste(R.version$major, R.version$minor, sep = "."),
+      packages = list(jsonlite = as.character(packageVersion("jsonlite"))),
+      capabilities = c("eval", "load_data", names(.registry))))),
+    load_data = handle_load_data(id, req),
+    eval = handle_eval(id, req),
+    analyze = {
+      fn <- .registry[[req$analysis]]
+      if (is.null(fn)) {
+        .werr("E_UNKNOWN_ANALYSIS",
+              paste0("No analysis registered: ", req$analysis))
+      } else {
+        fn(id, req)
+      }
+    },
+    shutdown = { .wout(list(status = "done", id = id, syntax = "",
+                            results = list())); quit(save = "no", status = 0) },
+    .werr("E_UNKNOWN_OP", paste0("Unknown op: ", op))
+  )
+}
+
+main <- function() {
+  stdin <- file("stdin", open = "r")
+  repeat {
+    line <- readLines(stdin, n = 1L, warn = FALSE)
+    if (length(line) == 0L) break  # EOF: client closed stdin
+    if (nzchar(trimws(line))) {
+      tryCatch(handle_line(line),
+               error = function(e) .werr("E_WORKER_INTERNAL",
+                   conditionMessage(e), recoverable = FALSE))
+    }
+  }
+}
+
+main()
