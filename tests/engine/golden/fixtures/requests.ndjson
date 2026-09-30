@@ -2,4 +2,8 @@
 {"op":"load_data","id":1,"path":"tests/engine/golden/fixtures/sleep.csv"}
 {"op":"analyze","id":2,"analysis":"t_test.independent","dataset":1,"params":{"dv":"extra","group":"group","var_equal":true,"alternative":"two.sided","ci_level":0.95}}
 {"op":"eval","id":3,"code":"nrow(df)"}
+{"op":"transform","id":4,"dataset":1,"op_name":"compute","params":{"name":"delta","expr":"abs(extra)"}}
+{"op":"transform","id":5,"dataset":1,"op_name":"sort","params":{"var":"extra","descending":true}}
+{"op":"transform","id":6,"dataset":1,"op_name":"filter","params":{"expr":"group == 1"}}
+{"op":"eval","id":7,"code":"paste(nrow(df), ncol(df), df$extra[1])"}
 {"op":"shutdown"}

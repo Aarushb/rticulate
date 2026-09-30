@@ -14,6 +14,7 @@ olland <- NULL
 
 .worker <- new.env(parent = emptyenv())
 .worker$datasets <- list()
+.worker$paths <- list()
 .worker$next_dataset_id <- 1L
 
 .wlog <- function(...) {
@@ -70,6 +71,7 @@ handle_load_data <- function(id, req) {
   handle <- as.character(.worker$next_dataset_id)
   .worker$next_dataset_id <- .worker$next_dataset_id + 1L
   .worker$datasets[[handle]] <- df
+  .worker$paths[[handle]] <- path
 
   vars <- lapply(names(df), function(nm) {
     .var_info(df[[nm]], nm, labels[[nm]])
@@ -105,6 +107,125 @@ handle_eval <- function(id, req) {
   }
   .wout(list(id = id, status = "done", syntax = "", results = list(),
              output = output))
+}
+
+# --- transforms (sort / filter / compute) -----------------------------------
+#
+# Base R codegen, chosen at M2 for maximal course transferability: the
+# syntax a student sees here is the syntax their course teaches. Each
+# transform mutates the worker's dataset, writes it back to the session
+# file (the file is the shared truth between GUI and worker), and returns
+# the generated syntax plus the updated variable metadata.
+
+.parse_expr <- function(text) {
+  parsed <- tryCatch(parse(text = text), error = function(e) NULL)
+  if (is.null(parsed) || length(parsed) != 1L) return(NULL)
+  parsed[[1L]]
+}
+
+.dataset_info_payload <- function(handle, df) {
+  vars <- lapply(names(df), function(nm) {
+    .var_info(df[[nm]], nm, NULL)
+  })
+  list(n_rows = nrow(df), n_vars = ncol(df), variables = vars,
+       handle = handle)
+}
+
+.write_back <- function(handle, df) {
+  path <- .worker$paths[[handle]]
+  utils::write.csv(df, path, row.names = FALSE, na = "")
+  # Re-read so worker state matches exactly what the GUI will see.
+  df <- utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE)
+  .worker$datasets[[handle]] <- df
+  df
+}
+
+.handle_transform <- function(id, req) {
+  handle <- as.character(req$dataset)
+  df <- .worker$datasets[[handle]]
+  if (is.null(df)) {
+    return(.werr("E_NO_DATASET", "No dataset loaded with that handle."))
+  }
+  params <- req$params
+  op <- req$op_name
+
+  if (identical(op, "sort")) {
+    var <- params$var
+    if (is.null(var) || !var %in% names(df)) {
+      return(.werr("E_VAR_NOT_FOUND", "Sort variable must be a column of the dataset."))
+    }
+    decreasing <- isTRUE(params$descending)
+    # Built with as.call because bquote cannot splice into the name slot
+    # of a `$` extraction; this deparses to textbook syntax:
+    #   df <- df[order(df$extra, decreasing = TRUE), ]
+    call <- as.call(list(
+      as.name("<-"), as.name("df"),
+      as.call(list(
+        as.name("["), as.name("df"),
+        as.call(list(
+          as.name("order"),
+          as.call(list(as.name("$"), as.name("df"), as.name(var))),
+          decreasing = decreasing)),
+        missing = NULL))))
+    syntax <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
+    df <- tryCatch(eval(call), error = function(e) e)
+    if (inherits(df, "error")) {
+      return(.werr("E_TRANSFORM_FAILED", conditionMessage(df)))
+    }
+    df <- .write_back(handle, df)
+    summary <- sprintf("Sorted by %s %s, %d rows.",
+                       var, if (decreasing) "descending" else "ascending", nrow(df))
+
+  } else if (identical(op, "filter")) {
+    expr <- .parse_expr(params$expr %||% "")
+    if (is.null(expr)) {
+      return(.werr("E_BAD_EXPRESSION",
+          "The filter condition is not a valid R expression."))
+    }
+    call <- bquote(df <- subset(df, .(expr)))
+    syntax <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
+    before <- nrow(df)
+    df <- tryCatch(eval(call), error = function(e) e)
+    if (inherits(df, "error")) {
+      return(.werr("E_TRANSFORM_FAILED", conditionMessage(df)))
+    }
+    df <- .write_back(handle, df)
+    summary <- sprintf("Filter applied: %d of %d rows remain.",
+                       nrow(df), before)
+
+  } else if (identical(op, "compute")) {
+    name <- params$name
+    if (is.null(name) || !identical(name, make.names(name))) {
+      return(.werr("E_BAD_NAME",
+          "Variable names must be valid R names (letters, digits, dot, underscore; not starting with a digit)."))
+    }
+    expr <- .parse_expr(params$expr %||% "")
+    if (is.null(expr)) {
+      return(.werr("E_BAD_EXPRESSION",
+          "The compute expression is not a valid R expression."))
+    }
+    # as.call for the same reason as sort; deparses to: df$delta <- with(df, abs(extra))
+    call <- as.call(list(
+      as.name("<-"),
+      as.call(list(as.name("$"), as.name("df"), as.name(name))),
+      as.call(list(as.name("with"), as.name("df"), expr))))
+    syntax <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
+    df <- tryCatch(eval(call), error = function(e) e)
+    if (inherits(df, "error")) {
+      return(.werr("E_TRANSFORM_FAILED", conditionMessage(df)))
+    }
+    df <- .write_back(handle, df)
+    summary <- sprintf("Computed variable %s (%s, %d missing).",
+                       name, class(df[[name]])[1], sum(is.na(df[[name]])))
+
+  } else {
+    return(.werr("E_UNKNOWN_TRANSFORM",
+                 paste0("Unknown transform: ", op)))
+  }
+
+  .wout(list(id = id, status = "done", syntax = syntax, results = list(),
+             spoken_summary = summary,
+             dataset = .dataset_info_payload(handle, df)))
 }
 
 # --- analyses (the registry grows as milestones land) ----------------------
@@ -184,6 +305,7 @@ handle_line <- function(line) {
       capabilities = c("eval", "load_data", names(.registry))))),
     load_data = handle_load_data(id, req),
     eval = handle_eval(id, req),
+    transform = .handle_transform(id, req),
     analyze = {
       fn <- .registry[[req$analysis]]
       if (is.null(fn)) {
