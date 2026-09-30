@@ -231,6 +231,70 @@ handle_eval <- function(id, req) {
 # --- analyses (the registry grows as milestones land) ----------------------
 
 .registry <- list(
+  correlation = function(id, req) {
+    df <- .worker$datasets[[as.character(req$dataset)]]
+    if (is.null(df)) {
+      return(.werr("E_NO_DATASET", "No dataset loaded with that handle."))
+    }
+    x <- req$params$x; y <- req$params$y
+    method <- req$params$method %||% "pearson"
+    if (!method %in% c("pearson", "spearman")) {
+      return(.werr("E_BAD_NAME",
+          "Method must be 'pearson' or 'spearman'."))
+    }
+    if (is.null(x) || is.null(y) ||
+        !all(c(x, y) %in% names(df))) {
+      return(.werr("E_VAR_NOT_FOUND",
+          "Both variables must be columns of the dataset."))
+    }
+    alternative <- req$params$alternative %||% "two.sided"
+    call <- as.call(list(
+      as.name("cor.test"),
+      as.call(list(as.name("$"), as.name("df"), as.name(x))),
+      as.call(list(as.name("$"), as.name("df"), as.name(y))),
+      alternative = alternative,
+      method = method))
+    syntax <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
+    fit <- tryCatch(eval(call), error = function(e) e)
+    if (inherits(fit, "error")) {
+      return(.werr("E_ANALYSIS_FAILED", conditionMessage(fit)))
+    }
+    est <- unname(fit$estimate)
+    stat <- unname(fit$statistic)
+    p <- unname(fit$p.value)
+    if (identical(method, "pearson")) {
+      df_val <- unname(fit$parameter)
+      columns <- list(
+        list(name = "r", label = "r", type = "number", fmt = ".3f"),
+        list(name = "t", label = "t", type = "number", fmt = ".3f"),
+        list(name = "df", label = "df", type = "number"),
+        list(name = "p", label = "p", type = "number", fmt = "p"),
+        list(name = "ci_low", label = "95% CI lower", type = "number", fmt = ".3f"),
+        list(name = "ci_high", label = "95% CI upper", type = "number", fmt = ".3f"))
+      ci <- unname(fit$conf.int)
+      rows <- list(list(est, stat, df_val, p, ci[1], ci[2]))
+      desc <- sprintf("r = %.3f", est)
+    } else {
+      columns <- list(
+        list(name = "rho", label = "rho (Spearman's rho)", type = "number", fmt = ".3f"),
+        list(name = "S", label = "S", type = "number", fmt = ".1f"),
+        list(name = "p", label = "p", type = "number", fmt = "p"))
+      rows <- list(list(est, stat, p))
+      desc <- sprintf("rho = %.3f", est)
+    }
+    summary <- sprintf(
+      "%s correlation between %s and %s: %s, %s.",
+      if (method == "pearson") "Pearson" else "Spearman", x, y, desc,
+      if (p < 0.001) "p < .001" else sprintf("p = %.3f", p))
+    .wout(list(id = id, status = "done", syntax = syntax, results = list(
+      list(kind = "table",
+           title = sprintf("%s correlation: %s and %s",
+                           if (method == "pearson") "Pearson" else "Spearman",
+                           x, y),
+           columns = columns, rows = rows)),
+      spoken_summary = summary))
+  },
+
   t_test.independent = function(id, req) {
     df <- .worker$datasets[[as.character(req$dataset)]]
     if (is.null(df)) return(.werr("E_NO_DATASET",
