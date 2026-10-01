@@ -46,6 +46,8 @@ requests <- c(
   '{"op":"transform","id":5,"dataset":1,"op_name":"sort","params":{"var":"extra","descending":true}}',
   '{"op":"transform","id":6,"dataset":1,"op_name":"filter","params":{"expr":"group == 1"}}',
   '{"op":"eval","id":7,"code":"paste(nrow(df), ncol(df), df$extra[1], df$delta[1])"}',
+  '{"op":"transform","id":47,"dataset":1,"op_name":"recode","params":{"var":"group","pairs":[{"from":"1","new":"11"},{"from":"2","new":"22"}]}}',
+  '{"op":"eval","id":48,"code":"paste(sort(unique(df$group)), collapse = \",\\")"}',
   '{"op":"load_data","id":41,"path":"tests/engine/golden/fixtures/treatment_outcome.csv"}',
   '{"op":"analyze","id":42,"analysis":"chisq.independence","dataset":2,"params":{"row":"treatment","col":"outcome","correct":true}}',
   '{"op":"shutdown"}'
@@ -58,8 +60,13 @@ output <- system2(rscript, c("--vanilla", shQuote(worker)),
 
 lines <- output[startsWith(trimws(output), "{")]
 parsed <- lapply(lines, jsonlite::fromJSON, simplifyVector = FALSE)
+for (dbg_i in seq_along(parsed)) {
+  cat("DBG", dbg_i, parsed[[dbg_i]]$status, format(parsed[[dbg_i]]$id),
+      substr(if (!is.null(parsed[[dbg_i]]$syntax)) parsed[[dbg_i]]$syntax else "", 1, 30), "
+")
+}
 if (length(parsed) < 15L) {
-  fail(paste0("expected at least 16 responses, got ", length(parsed)))
+  fail(paste0("expected at least 17 responses, got ", length(parsed)))
 }
 
 init <- parsed[[1]]
@@ -202,6 +209,16 @@ if (frows[[2]][[1]] != "2" || abs(as.numeric(frows[[2]][[5]]) - 100) > 1e-4) {
   fail("frequencies level 2 wrong")
 }
 
+# recode: group codes 1/2 become 11/22 via chained ifelse
+rec <- parsed[[14]]
+if (!identical(rec$status, "done")) {
+  if (identical(rec$status, "error")) {
+    fail(paste0("recode errored: ", rec$error$message))
+  }
+  fail("recode did not complete")
+}
+if (!grepl("ifelse", rec$syntax)) fail("recode syntax missing ifelse")
+
 # linear regression on the numeric group code: slope t equals the
 # canonical t in magnitude (1.8608), R-squared = 0.1613, and the intercept
 # is the mean of group 1 minus one slope (group runs 1 and 2)
@@ -232,7 +249,7 @@ if (abs(as.numeric(fitrow[[1]]) - 0.1613329) > 1e-4 ||
 # chi-square: the 2x2 treatment/outcome fixture (60, 40 / 30, 70) with
 # Yates gives X-squared = 16.99, df = 1, p = 3.76e-05 by hand;
 # Cramer's V = sqrt(16.99/200) = 0.2914
-chi <- parsed[[15]]
+chi <- parsed[[17]]
 if (!identical(chi$status, "done")) {
   if (identical(chi$status, "error")) {
     fail(paste0("chi-square errored: ", chi$error$message))
