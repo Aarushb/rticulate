@@ -991,6 +991,11 @@ fn main() {
                         }
                         fill_grid(&grid, &state_pump);
                         fill_vars(&vars_list, &info);
+                        // Opening a file is a deliberate act: the user's
+                        // next step is almost always inspecting the data,
+                        // so focus goes to the grid like a spreadsheet.
+                        notebook.set_selection(0);
+                        grid.set_focus();
                     }
                     UiEvent::LoadFailed(msg) => {
                         say(&format!("Load failed: {msg}"));
