@@ -443,6 +443,87 @@ handle_eval <- function(id, req) {
       spoken_summary = summary))
   },
 
+  descriptives = function(id, req) {
+    df <- .worker$datasets[[as.character(req$dataset)]]
+    if (is.null(df)) {
+      return(.werr(id, "E_NO_DATASET", "No dataset loaded with that handle."))
+    }
+    vars <- unlist(req$params$vars)
+    if (is.null(vars) || length(vars) == 0 || !all(vars %in% names(df))) {
+      return(.werr(id, "E_VAR_NOT_FOUND",
+          "Every summary variable must be a column of the dataset."))
+    }
+    by <- req$params$by
+    if (!is.null(by) && (!by %in% names(df))) {
+      return(.werr(id, "E_VAR_NOT_FOUND",
+          "The grouping variable must be a column of the dataset."))
+    }
+    for (v in vars) {
+      if (all(is.na(suppressWarnings(as.numeric(df[[v]])))) &&
+          !is.numeric(df[[v]]) && !is.integer(df[[v]])) {
+        return(.werr(id, "E_VAR_TYPE",
+            paste0("Variable '", v, "' is not numeric.")))
+      }
+    }
+
+    stat_line <- function(x) c(
+      n = sum(!is.na(x)), missing = sum(is.na(x)),
+      mean = mean(x), sd = sd(x), median = median(x),
+      min = min(x), max = max(x))
+    vars_json <- paste0("c(",
+      paste0("'", vars, "'", collapse = ", "), ")")
+
+    if (is.null(by)) {
+      code <- sprintf(paste0(
+        "t(sapply(df[%s], function(x) c(n = sum(!is.na(x)), ",
+        "missing = sum(is.na(x)), mean = mean(x), sd = sd(x), ",
+        "median = median(x), min = min(x), max = max(x))))"), vars_json)
+      rows <- list(); row_labels <- list()
+      for (v in vars) {
+        rows <- c(rows, list(stat_line(df[[v]])))
+        row_labels <- c(row_labels, v)
+      }
+    } else {
+      code <- sprintf(paste0(
+        "do.call(rbind, lapply(split(df[%s], df[[\"%s\"]]), function(dd) ",
+        "t(sapply(dd, function(x) c(n = sum(!is.na(x)), ",
+        "missing = sum(is.na(x)), mean = mean(x), sd = sd(x), ",
+        "median = median(x), min = min(x), max = max(x))))))"), vars_json, by)
+      splits <- split(df[vars], df[[by]])
+      rows <- list(); row_labels <- list()
+      for (lvl in names(splits)) {
+        dd <- splits[[lvl]]
+        for (v in vars) {
+          rows <- c(rows, list(stat_line(dd[[v]])))
+          row_labels <- c(row_labels, paste0(v, " (", by, " = ", lvl, ")"))
+        }
+      }
+    }
+
+    titled_rows <- mapply(function(r, lab) c(list(label = lab), r),
+                          rows, row_labels, SIMPLIFY = FALSE)
+    table_block <- list(
+      kind = "table",
+      title = if (is.null(by)) "Descriptives" else paste0("Descriptives by ", by),
+      columns = list(
+        list(name = "variable", label = "variable", type = "string"),
+        list(name = "n", label = "N", type = "integer"),
+        list(name = "missing", label = "Missing", type = "integer"),
+        list(name = "mean", label = "Mean", type = "number", fmt = ".2f"),
+        list(name = "sd", label = "Std. deviation", type = "number", fmt = ".3f"),
+        list(name = "median", label = "Median", type = "number", fmt = ".2f"),
+        list(name = "min", label = "Minimum", type = "number", fmt = ".2f"),
+        list(name = "max", label = "Maximum", type = "number", fmt = ".2f")),
+      rows = titled_rows)
+
+    summary <- sprintf(
+      "Descriptives for %s%s.",
+      paste(vars, collapse = ", "),
+      if (is.null(by)) "" else paste0(" by ", by))
+    .wout(list(id = id, status = "done", syntax = code, results = list(
+      table_block), spoken_summary = summary))
+  },
+
   chisq.independence = function(id, req) {
     df <- .worker$datasets[[as.character(req$dataset)]]
     if (is.null(df)) {
