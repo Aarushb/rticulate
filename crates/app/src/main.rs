@@ -46,6 +46,39 @@ struct AppState {
     announcer: Mutex<Option<StaticText>>,
 }
 
+
+/// Standard dialog button row: OK (or a custom label) wired as the
+/// affirmative default so Enter presses it, Cancel wired as the escape
+/// button so Escape closes. Returns the two buttons.
+fn ok_cancel_buttons(
+    dialog: &Dialog,
+    ok_label: &str,
+) -> (Button, Button) {
+    let ok = Button::builder(dialog)
+        .with_id(ID_OK)
+        .with_label(ok_label)
+        .build();
+    ok.set_default();
+    let cancel = Button::builder(dialog)
+        .with_id(ID_CANCEL)
+        .with_label("Cancel")
+        .build();
+    dialog.set_affirmative_id(ID_OK);
+    dialog.set_escape_id(ID_CANCEL);
+    (ok, cancel)
+}
+
+fn close_button(dialog: &Dialog) -> Button {
+    let close = Button::builder(dialog)
+        .with_id(ID_CANCEL)
+        .with_label("Close")
+        .build();
+    dialog.set_escape_id(ID_CANCEL);
+    dialog.set_affirmative_id(ID_CANCEL);
+    close.set_default();
+    close
+}
+
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -361,8 +394,7 @@ fn main() {
                 }
                 group.set_selection(0);
 
-                let ok = Button::builder(&dialog).with_label("Run test").build();
-                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Run test");
 
                 let dialog_dv = dialog.clone();
                 let state_run = Arc::clone(&state_open);
@@ -431,8 +463,7 @@ fn main() {
                 method.append("Pearson");
                 method.append("Spearman");
                 method.set_selection(0);
-                let ok = Button::builder(&dialog).with_label("Run correlation").build();
-                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Run correlation");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let x_c = x.clone();
@@ -504,8 +535,7 @@ fn main() {
                     dv.set_selection(0);
                 }
                 group.set_selection(0);
-                let ok = Button::builder(&dialog).with_label("Run ANOVA").build();
-                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Run ANOVA");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let dv_c = dv.clone();
@@ -601,8 +631,7 @@ fn main() {
                     }
                 });
 
-                let ok = Button::builder(&dialog).with_label("Run regression").build();
-                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Run regression");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let dv_c = dv.clone();
@@ -736,8 +765,7 @@ fn main() {
                 order.append("Ascending");
                 order.append("Descending");
                 order.set_selection(0);
-                let ok = Button::builder(&dialog).with_label("Sort").build();
-                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Sort");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let var_c = var.clone();
@@ -795,8 +823,7 @@ fn main() {
                     SizerFlag::All,
                     4,
                 );
-                let ok = Button::builder(&dialog).with_label("Apply filter").build();
-                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Apply filter");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let cond_c = cond.clone();
@@ -840,8 +867,7 @@ fn main() {
                 s.add(&name, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 s.add(&expr_label, 0, SizerFlag::All, 4);
                 s.add(&expr, 0, SizerFlag::Expand | SizerFlag::All, 4);
-                let ok = Button::builder(&dialog).with_label("Compute").build();
-                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Compute");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let name_c = name.clone();
@@ -932,7 +958,7 @@ fn main() {
                      F1  This reference\n",
                 );
                 s.add(&text, 1, SizerFlag::Expand | SizerFlag::All, 8);
-                let close = Button::builder(&dialog).with_label("Close").build();
+                let close = close_button(&dialog);
                 {
                     let d = dialog.clone();
                     close.on_click(move |_| d.end_modal(5101));
