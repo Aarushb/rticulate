@@ -36,6 +36,7 @@ const ID_CHISQ: i32 = 3011;
 const ID_ANOVA: i32 = 3012;
 const ID_REGRESSION: i32 = 3013;
 const ID_DESCRIPTIVES: i32 = 3018;
+const ID_FREQUENCIES: i32 = 3019;
 const ID_JUMP_RESULTS: i32 = 3005;
 
 struct AppState {
@@ -553,6 +554,91 @@ fn main() {
                 s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
                 s.add(&by_label, 0, SizerFlag::All, 4);
                 s.add(&by, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                let run_buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                run_buttons.add(&ok, 0, SizerFlag::All, 4);
+                run_buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&run_buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+            ID_FREQUENCIES => {
+                let Some(info) = state_open.dataset.lock().ok().and_then(|g| g.clone())
+                else {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                };
+                let dialog =
+                    Dialog::builder(&frame, "Frequencies").with_size(520, 360).build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+
+                let vars_label = StaticText::builder(&dialog)
+                    .with_label("Variables to tabulate (categorical):")
+                    .build();
+                let vars = ListBox::builder(&dialog).build();
+                let mut names: Vec<String> = Vec::new();
+                for v in &info.variables {
+                    if v.var_type != "numeric" {
+                        vars.append(&v.name);
+                        names.push(v.name.clone());
+                    }
+                }
+                let checked: std::rc::Rc<std::cell::RefCell<Vec<bool>>> =
+                    std::rc::Rc::new(std::cell::RefCell::new(vec![false; names.len()]));
+
+                let buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                let select_all =
+                    Button::builder(&dialog).with_label("Select all").build();
+                let clear_sel =
+                    Button::builder(&dialog).with_label("Clear").build();
+                {
+                    let vars_c = vars.clone();
+                    let checked_c = std::rc::Rc::clone(&checked);
+                    select_all.on_click(move |_| {
+                        for i in 0..vars_c.get_count() {
+                            vars_c.set_selection(i, true);
+                        }
+                        for on in checked_c.borrow_mut().iter_mut() {
+                            *on = true;
+                        }
+                    });
+                }
+                {
+                    let vars_c = vars.clone();
+                    let checked_c = std::rc::Rc::clone(&checked);
+                    clear_sel.on_click(move |_| {
+                        for i in 0..vars_c.get_count() {
+                            vars_c.set_selection(i, false);
+                        }
+                        for on in checked_c.borrow_mut().iter_mut() {
+                            *on = false;
+                        }
+                    });
+                }
+
+                let ok = Button::builder(&dialog).with_label("Run frequencies").build();
+                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let checked_ok = std::rc::Rc::clone(&checked);
+                ok.on_click(move |_| {
+                    let mut chosen: Vec<String> = Vec::new();
+                    for (i, is_on) in checked_ok.borrow().iter().enumerate() {
+                        if *is_on {
+                            if let Some(t) = vars.get_string(i as u32) {
+                                chosen.push(t);
+                            }
+                        }
+                    }
+                    if chosen.is_empty() {
+                        return;
+                    }
+                    state_run.host.send(Cmd::AnalyzeFrequencies { vars: chosen });
+                    dialog_ok.end_modal(5100);
+                });
+
+                s.add(&vars_label, 0, SizerFlag::All, 4);
+                s.add(&vars, 2, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
                 let run_buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 run_buttons.add(&ok, 0, SizerFlag::All, 4);
                 run_buttons.add(&cancel, 0, SizerFlag::All, 4);
