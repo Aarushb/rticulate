@@ -41,6 +41,7 @@ requests <- c(
   '{"op":"analyze","id":43,"analysis":"anova.oneway","dataset":1,"params":{"dv":"extra","group":"group"}}',
   '{"op":"analyze","id":44,"analysis":"regression.linear","dataset":1,"params":{"dv":"extra","ivs":["group"]}}',
   '{"op":"analyze","id":45,"analysis":"descriptives","dataset":1,"params":{"vars":["extra"],"by":"group"}}',
+  '{"op":"analyze","id":46,"analysis":"frequencies","dataset":1,"params":{"vars":["group"]}}',
   '{"op":"transform","id":4,"dataset":1,"op_name":"compute","params":{"name":"delta","expr":"abs(extra)"}}',
   '{"op":"transform","id":5,"dataset":1,"op_name":"sort","params":{"var":"extra","descending":true}}',
   '{"op":"transform","id":6,"dataset":1,"op_name":"filter","params":{"expr":"group == 1"}}',
@@ -58,7 +59,7 @@ output <- system2(rscript, c("--vanilla", shQuote(worker)),
 lines <- output[startsWith(trimws(output), "{")]
 parsed <- lapply(lines, jsonlite::fromJSON, simplifyVector = FALSE)
 if (length(parsed) < 15L) {
-  fail(paste0("expected at least 15 responses, got ", length(parsed)))
+  fail(paste0("expected at least 16 responses, got ", length(parsed)))
 }
 
 init <- parsed[[1]]
@@ -182,6 +183,25 @@ for (chk in checks) {
 }
 if (!grepl("sapply", desc$syntax)) fail("descriptives syntax missing sapply")
 
+# frequencies of group: 10 and 10, 50 percent each, cumulative 50/100
+freq <- parsed[[9]]
+if (!identical(freq$status, "done")) {
+  if (identical(freq$status, "error")) {
+    fail(paste0("frequencies errored: ", freq$error$message))
+  }
+  fail("frequencies did not complete")
+}
+frows <- freq$results[[1]]$rows
+if (length(frows) != 2) fail("frequencies should have 2 levels")
+if (frows[[1]][[1]] != "1" || abs(as.numeric(frows[[1]][[2]]) - 10) > 0 ||
+    abs(as.numeric(frows[[1]][[3]]) - 50) > 1e-4 ||
+    abs(as.numeric(frows[[1]][[5]]) - 50) > 1e-4) {
+  fail("frequencies level 1 wrong")
+}
+if (frows[[2]][[1]] != "2" || abs(as.numeric(frows[[2]][[5]]) - 100) > 1e-4) {
+  fail("frequencies level 2 wrong")
+}
+
 # linear regression on the numeric group code: slope t equals the
 # canonical t in magnitude (1.8608), R-squared = 0.1613, and the intercept
 # is the mean of group 1 minus one slope (group runs 1 and 2)
@@ -212,7 +232,7 @@ if (abs(as.numeric(fitrow[[1]]) - 0.1613329) > 1e-4 ||
 # chi-square: the 2x2 treatment/outcome fixture (60, 40 / 30, 70) with
 # Yates gives X-squared = 16.99, df = 1, p = 3.76e-05 by hand;
 # Cramer's V = sqrt(16.99/200) = 0.2914
-chi <- parsed[[14]]
+chi <- parsed[[15]]
 if (!identical(chi$status, "done")) {
   if (identical(chi$status, "error")) {
     fail(paste0("chi-square errored: ", chi$error$message))
@@ -240,23 +260,23 @@ for (dbg_i in seq_along(parsed)) {
       substr(if (!is.null(parsed[[dbg_i]]$syntax)) parsed[[dbg_i]]$syntax else "", 1, 30), "
 ")
 }
-compute <- parsed[[9]]
+compute <- parsed[[10]]
 if (!identical(compute$status, "done")) fail("compute transform failed")
 if (!grepl("df$delta <- with(df, abs(extra))", compute$syntax, fixed = TRUE)) {
   fail(paste0("compute syntax is not the clean form: ", compute$syntax))
 }
 if (!identical(compute$dataset$n_vars, 3L)) fail("compute should add a variable")
 
-sorted <- parsed[[10]]
+sorted <- parsed[[11]]
 if (!identical(sorted$status, "done")) { if (identical(sorted$status, "error")) fail(paste0("sort errored: ", sorted$error$message)) else fail("sort transform failed") }
 if (!grepl("decreasing = TRUE", sorted$syntax)) fail("sort syntax lost decreasing")
 
-filtered <- parsed[[11]]
+filtered <- parsed[[12]]
 if (!identical(filtered$status, "done")) fail("filter transform failed")
 if (!identical(filtered$dataset$n_rows, 10L)) fail("filter should keep 10 rows")
 if (!identical(filtered$dataset$n_vars, 3L)) fail("filter should keep 3 columns")
 
-final <- parsed[[12]]
+final <- parsed[[13]]
 if (!identical(final$status, "done")) fail("final eval failed")
 if (!identical(final$output, "[1] \"10 3 3.7 3.7\"")) {
   fail(paste0("final state wrong: ", final$output %||% "NULL"))
