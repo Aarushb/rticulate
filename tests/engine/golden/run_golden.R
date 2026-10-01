@@ -40,6 +40,7 @@ requests <- c(
   '{"op":"analyze","id":31,"analysis":"correlation","dataset":1,"params":{"x":"extra","y":"group","method":"pearson"}}',
   '{"op":"analyze","id":43,"analysis":"anova.oneway","dataset":1,"params":{"dv":"extra","group":"group"}}',
   '{"op":"analyze","id":44,"analysis":"regression.linear","dataset":1,"params":{"dv":"extra","ivs":["group"]}}',
+  '{"op":"analyze","id":45,"analysis":"descriptives","dataset":1,"params":{"vars":["extra"],"by":"group"}}',
   '{"op":"transform","id":4,"dataset":1,"op_name":"compute","params":{"name":"delta","expr":"abs(extra)"}}',
   '{"op":"transform","id":5,"dataset":1,"op_name":"sort","params":{"var":"extra","descending":true}}',
   '{"op":"transform","id":6,"dataset":1,"op_name":"filter","params":{"expr":"group == 1"}}',
@@ -56,8 +57,8 @@ output <- system2(rscript, c("--vanilla", shQuote(worker)),
 
 lines <- output[startsWith(trimws(output), "{")]
 parsed <- lapply(lines, jsonlite::fromJSON, simplifyVector = FALSE)
-if (length(parsed) < 14L) {
-  fail(paste0("expected at least 14 responses, got ", length(parsed)))
+if (length(parsed) < 15L) {
+  fail(paste0("expected at least 15 responses, got ", length(parsed)))
 }
 
 init <- parsed[[1]]
@@ -152,6 +153,35 @@ if (!any(grepl("Shapiro-Wilk", note_texts)) ||
   fail("Shapiro note missing or wrong")
 }
 
+# descriptives by group: hand-checkable values for the sleep data
+# (group 1: mean 0.75, sd 1.789, median 0.35; group 2: mean 2.33,
+# median 1.75)
+desc <- parsed[[8]]
+if (!identical(desc$status, "done")) {
+  if (identical(desc$status, "error")) {
+    fail(paste0("descriptives errored: ", desc$error$message))
+  }
+  fail("descriptives did not complete")
+}
+drows <- desc$results[[1]]$rows
+if (length(drows) != 2) fail("descriptives by group should give 2 rows")
+g1 <- drows[[1]]; g2 <- drows[[2]]
+checks <- list(
+  list(g1, 2, 0.75, 1.7890097, 0.35, -1.6, 3.7),
+  list(g2, 2, 2.33, 2.0022487, 1.75, -0.1, 5.5))
+for (chk in checks) {
+  row <- chk[[1]]
+  if (abs(as.numeric(row$n) - 10) > 0 || abs(as.numeric(row$missing) - 0) > 0 ||
+      abs(as.numeric(row$mean) - chk[[3]]) > 1e-4 ||
+      abs(as.numeric(row$sd) - chk[[4]]) > 1e-4 ||
+      abs(as.numeric(row$median) - chk[[5]]) > 1e-4 ||
+      abs(as.numeric(row$min) - chk[[6]]) > 1e-4 ||
+      abs(as.numeric(row$max) - chk[[7]]) > 1e-4) {
+    fail(paste0("descriptives row wrong: ", row$label))
+  }
+}
+if (!grepl("sapply", desc$syntax)) fail("descriptives syntax missing sapply")
+
 # linear regression on the numeric group code: slope t equals the
 # canonical t in magnitude (1.8608), R-squared = 0.1613, and the intercept
 # is the mean of group 1 minus one slope (group runs 1 and 2)
@@ -182,7 +212,7 @@ if (abs(as.numeric(fitrow[[1]]) - 0.1613329) > 1e-4 ||
 # chi-square: the 2x2 treatment/outcome fixture (60, 40 / 30, 70) with
 # Yates gives X-squared = 16.99, df = 1, p = 3.76e-05 by hand;
 # Cramer's V = sqrt(16.99/200) = 0.2914
-chi <- parsed[[13]]
+chi <- parsed[[14]]
 if (!identical(chi$status, "done")) {
   if (identical(chi$status, "error")) {
     fail(paste0("chi-square errored: ", chi$error$message))
@@ -210,23 +240,23 @@ for (dbg_i in seq_along(parsed)) {
       substr(if (!is.null(parsed[[dbg_i]]$syntax)) parsed[[dbg_i]]$syntax else "", 1, 30), "
 ")
 }
-compute <- parsed[[8]]
+compute <- parsed[[9]]
 if (!identical(compute$status, "done")) fail("compute transform failed")
 if (!grepl("df$delta <- with(df, abs(extra))", compute$syntax, fixed = TRUE)) {
   fail(paste0("compute syntax is not the clean form: ", compute$syntax))
 }
 if (!identical(compute$dataset$n_vars, 3L)) fail("compute should add a variable")
 
-sorted <- parsed[[9]]
+sorted <- parsed[[10]]
 if (!identical(sorted$status, "done")) { if (identical(sorted$status, "error")) fail(paste0("sort errored: ", sorted$error$message)) else fail("sort transform failed") }
 if (!grepl("decreasing = TRUE", sorted$syntax)) fail("sort syntax lost decreasing")
 
-filtered <- parsed[[10]]
+filtered <- parsed[[11]]
 if (!identical(filtered$status, "done")) fail("filter transform failed")
 if (!identical(filtered$dataset$n_rows, 10L)) fail("filter should keep 10 rows")
 if (!identical(filtered$dataset$n_vars, 3L)) fail("filter should keep 3 columns")
 
-final <- parsed[[11]]
+final <- parsed[[12]]
 if (!identical(final$status, "done")) fail("final eval failed")
 if (!identical(final$output, "[1] \"10 3 3.7 3.7\"")) {
   fail(paste0("final state wrong: ", final$output %||% "NULL"))
