@@ -87,6 +87,10 @@ pub enum Cmd {
         dv: String,
         ivs: Vec<String>,
     },
+    AnalyzeDescriptives {
+        vars: Vec<String>,
+        by: Option<String>,
+    },
 }
 
 pub struct EngineHost {
@@ -312,6 +316,38 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                     analysis: "regression.linear".into(),
                     dataset,
                     params: serde_json::json!({ "dv": dv, "ivs": ivs }),
+                });
+                match resp {
+                    Ok(r) => match r.status {
+                        engine::protocol::ResponseStatus::Done {
+                            syntax, results, spoken_summary, ..
+                        } => push(
+                            &sink,
+                            UiEvent::AnalysisDone {
+                                syntax,
+                                summary: spoken_summary.unwrap_or_default(),
+                                blocks: results,
+                            },
+                        ),
+                        engine::protocol::ResponseStatus::Error { error } => {
+                            push(&sink, UiEvent::AnalysisFailed(error.message))
+                        }
+                        other => push(
+                            &sink,
+                            UiEvent::AnalysisFailed(format!("unexpected reply: {other:?}")),
+                        ),
+                    },
+                    Err(e) => push(&sink, UiEvent::AnalysisFailed(e.to_string())),
+                }
+            }
+            Cmd::AnalyzeDescriptives { vars, by } => {
+                let dataset = latest_dataset.as_ref().map(|(id, _)| *id).unwrap_or(0);
+                let resp = sup.request(engine::protocol::Request::Analyze {
+                    analysis: "descriptives".into(),
+                    dataset,
+                    params: serde_json::json!({
+                        "vars": vars, "by": by
+                    }),
                 });
                 match resp {
                     Ok(r) => match r.status {

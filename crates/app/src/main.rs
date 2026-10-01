@@ -35,6 +35,7 @@ const ID_CORRELATION: i32 = 3010;
 const ID_CHISQ: i32 = 3011;
 const ID_ANOVA: i32 = 3012;
 const ID_REGRESSION: i32 = 3013;
+const ID_DESCRIPTIVES: i32 = 3018;
 const ID_JUMP_RESULTS: i32 = 3005;
 
 struct AppState {
@@ -287,6 +288,11 @@ fn main() {
             .build();
         let stats_menu = Menu::builder()
             .append_item(
+                ID_DESCRIPTIVES,
+                "&Descriptives...",
+                "Means, standard deviations, medians, and ranges",
+            )
+            .append_item(
                 ID_TTEST,
                 "&Independent samples t-test...\tCtrl+T",
                 "Compare two group means",
@@ -425,6 +431,132 @@ fn main() {
                 buttons.add(&ok, 0, SizerFlag::All, 4);
                 buttons.add(&cancel, 0, SizerFlag::All, 4);
                 s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+            ID_DESCRIPTIVES => {
+                let Some(info) = state_open.dataset.lock().ok().and_then(|g| g.clone())
+                else {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                };
+                let dialog =
+                    Dialog::builder(&frame, "Descriptives").with_size(520, 360).build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+
+                let vars_label = StaticText::builder(&dialog)
+                    .with_label("Variables to summarize:")
+                    .build();
+                let vars = ListBox::builder(&dialog).build();
+                let mut numeric_names: Vec<String> = Vec::new();
+                for v in &info.variables {
+                    if v.var_type == "numeric" || v.var_type == "integer" {
+                        vars.append(&v.name);
+                        numeric_names.push(v.name.clone());
+                    }
+                }
+
+                // No IsSelected binding exists, so which variables run is
+                // tracked in this mirror; Select-all and Clear keep it in
+                // sync with the list's visual selection.
+                let checked: std::rc::Rc<std::cell::RefCell<Vec<bool>>> =
+                    std::rc::Rc::new(std::cell::RefCell::new(
+                        vec![false; numeric_names.len()],
+                    ));
+                let buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                let select_all =
+                    Button::builder(&dialog).with_label("Select all").build();
+                let clear_sel =
+                    Button::builder(&dialog).with_label("Clear").build();
+                {
+                    let vars_c = vars.clone();
+                    let checked_c = std::rc::Rc::clone(&checked);
+                    select_all.on_click(move |_| {
+                        for i in 0..vars_c.get_count() {
+                            vars_c.set_selection(i, true);
+                        }
+                        for on in checked_c.borrow_mut().iter_mut() {
+                            *on = true;
+                        }
+                    });
+                }
+                {
+                    let vars_c = vars.clone();
+                    let checked_c = std::rc::Rc::clone(&checked);
+                    clear_sel.on_click(move |_| {
+                        for i in 0..vars_c.get_count() {
+                            vars_c.set_selection(i, false);
+                        }
+                        for on in checked_c.borrow_mut().iter_mut() {
+                            *on = false;
+                        }
+                    });
+                }
+                buttons.add(&select_all, 0, SizerFlag::All, 4);
+                buttons.add(&clear_sel, 0, SizerFlag::All, 4);
+
+                let by_label = StaticText::builder(&dialog)
+                    .with_label("Optional grouping variable:")
+                    .build();
+                let by = ComboBox::builder(&dialog).build();
+                by.append("(none)");
+                for v in &info.variables {
+                    if v.var_type != "numeric" {
+                        by.append(&v.name);
+                    }
+                }
+                by.set_selection(0);
+
+                // The binding exposes set_selection but no per-index
+                // IsSelected query, so the dialog tracks checked state in
+                // its own mirror; "Select all" is the primary flow.
+                let checked: std::rc::Rc<std::cell::RefCell<Vec<bool>>> =
+                    std::rc::Rc::new(std::cell::RefCell::new(
+                        vec![false; numeric_names.len()],
+                    ));
+                let ok = Button::builder(&dialog).with_label("Run descriptives").build();
+                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let vars_c = vars.clone();
+                let checked_ok = std::rc::Rc::clone(&checked);
+                let by_c = by.clone();
+                ok.on_click(move |_| {
+                    let mut chosen: Vec<String> = Vec::new();
+                    for (i, is_on) in checked_ok.borrow().iter().enumerate() {
+                        if *is_on {
+                            if let Some(t) = vars_c.get_string(i as u32) {
+                                chosen.push(t);
+                            }
+                        }
+                    }
+                    if chosen.is_empty() {
+                        return;
+                    }
+                    let grouping = match by_c.get_selection() {
+                        Some(0) | None => None,
+                        Some(k) => by_c.get_string(k as u32 - 1),
+                    };
+                    state_run.host.send(Cmd::AnalyzeDescriptives {
+                        vars: chosen,
+                        by: grouping,
+                    });
+                    dialog_ok.end_modal(5100);
+                });
+                {
+                    let d = dialog.clone();
+                    cancel.on_click(move |_| d.end_modal(5101));
+                }
+
+                s.add(&vars_label, 0, SizerFlag::All, 4);
+                s.add(&vars, 2, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                s.add(&by_label, 0, SizerFlag::All, 4);
+                s.add(&by, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                let run_buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                run_buttons.add(&ok, 0, SizerFlag::All, 4);
+                run_buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&run_buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
                 dialog.set_sizer(s, true);
                 dialog.show_modal();
             }
