@@ -37,6 +37,7 @@ const ID_ANOVA: i32 = 3012;
 const ID_REGRESSION: i32 = 3013;
 const ID_DESCRIPTIVES: i32 = 3018;
 const ID_FREQUENCIES: i32 = 3019;
+const ID_RECODE: i32 = 3020;
 const ID_JUMP_RESULTS: i32 = 3005;
 
 struct AppState {
@@ -306,6 +307,11 @@ fn main() {
                 ID_COMPUTE,
                 "Compute variable...",
                 "Create a new variable from an R expression",
+            )
+            .append_item(
+                ID_RECODE,
+                "Rec&ode into values...",
+                "Replace specific values of a variable",
             )
             .build();
         let view_menu = Menu::builder()
@@ -1142,6 +1148,88 @@ fn main() {
                         announce(a.clone(), view);
                     }
                 }
+            }
+            ID_RECODE => {
+                let Some(info) = state_open.dataset.lock().ok().and_then(|g| g.clone())
+                else {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                };
+                let dialog =
+                    Dialog::builder(&frame, "Recode into Values")
+                        .with_size(540, 300)
+                        .build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+
+                let var_label = StaticText::builder(&dialog)
+                    .with_label("Variable to recode:")
+                    .build();
+                let var = ComboBox::builder(&dialog).build();
+                for v in &info.variables {
+                    var.append(&v.name);
+                }
+                var.set_selection(0);
+
+                let map_label = StaticText::builder(&dialog)
+                    .with_label("Value mappings, one per line (old = new):")
+                    .build();
+                let map_edit = TextCtrl::builder(&dialog)
+                    .with_style(TextCtrlStyle::MultiLine)
+                    .build();
+                map_edit.set_value("1 = \"control\"
+2 = \"treatment\"
+");
+
+                let ok = Button::builder(&dialog).with_label("Recode").build();
+                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let var_c = var.clone();
+                let map_c = map_edit.clone();
+                ok.on_click(move |_| {
+                    let var_name = var_c.get_value();
+                    let text = map_c.get_value();
+                    if var_name.trim().is_empty() {
+                        return;
+                    }
+                    let mut pairs: Vec<(String, String)> = Vec::new();
+                    for line in text.lines() {
+                        let line = line.trim();
+                        if line.is_empty() {
+                            continue;
+                        }
+                        if let Some(eq) = line.find('=') {
+                            let from = line[..eq].trim().to_string();
+                            let new = line[eq + 1..].trim().to_string();
+                            if !from.is_empty() && !new.is_empty() {
+                                pairs.push((from, new));
+                            }
+                        }
+                    }
+                    if pairs.is_empty() {
+                        return;
+                    }
+                    state_run.host.send(Cmd::TransformRecode {
+                        var: var_name,
+                        pairs,
+                    });
+                    dialog_ok.end_modal(5100);
+                });
+                {
+                    let d = dialog.clone();
+                    cancel.on_click(move |_| d.end_modal(5101));
+                }
+
+                s.add(&var_label, 0, SizerFlag::All, 4);
+                s.add(&var, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&map_label, 0, SizerFlag::All, 4);
+                s.add(&map_edit, 1, SizerFlag::Expand | SizerFlag::All, 4);
+                let run_buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                run_buttons.add(&ok, 0, SizerFlag::All, 4);
+                run_buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&run_buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
             }
             ID_JUMP_RESULTS => {
                 if let Some(ref wv) = webview {

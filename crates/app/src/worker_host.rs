@@ -94,6 +94,10 @@ pub enum Cmd {
     AnalyzeFrequencies {
         vars: Vec<String>,
     },
+    TransformRecode {
+        var: String,
+        pairs: Vec<(String, String)>,
+    },
 }
 
 pub struct EngineHost {
@@ -178,6 +182,52 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                         ),
                     },
                     Err(e) => push(&sink, UiEvent::LoadFailed(e.to_string())),
+                }
+            }
+            Cmd::TransformRecode { var, pairs } => {
+                let dataset = latest_dataset.as_ref().map(|(id, _)| *id).unwrap_or(0);
+                let pair_json: Vec<serde_json::Value> = pairs
+                    .iter()
+                    .map(|(from, new)| {
+                        serde_json::json!({"from": from, "new": new})
+                    })
+                    .collect();
+                let resp = sup.request(engine::protocol::Request::Transform {
+                    dataset,
+                    op_name: "recode".into(),
+                    params: serde_json::json!({
+                        "var": var, "pairs": pair_json
+                    }),
+                });
+                match resp {
+                    Ok(r) => match r.status {
+                        engine::protocol::ResponseStatus::Done {
+                            syntax, dataset: info, spoken_summary, ..
+                        } => match info {
+                            Some(info) => push(
+                                &sink,
+                                UiEvent::TransformDone {
+                                    summary: spoken_summary.unwrap_or_default(),
+                                    syntax,
+                                    dataset: info,
+                                },
+                            ),
+                            None => push(
+                                &sink,
+                                UiEvent::AnalysisFailed(
+                                    "recode returned no dataset metadata".into(),
+                                ),
+                            ),
+                        },
+                        engine::protocol::ResponseStatus::Error { error } => {
+                            push(&sink, UiEvent::AnalysisFailed(error.message))
+                        }
+                        other => push(
+                            &sink,
+                            UiEvent::AnalysisFailed(format!("unexpected reply: {other:?}")),
+                        ),
+                    },
+                    Err(e) => push(&sink, UiEvent::AnalysisFailed(e.to_string())),
                 }
             }
             Cmd::Transform(kind) => {
