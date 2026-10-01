@@ -1020,7 +1020,12 @@ fn main() {
                         // Opening a file is a deliberate act: the user's
                         // next step is almost always inspecting the data,
                         // so focus goes to the grid like a spreadsheet.
+                        // Focus must land on the grid's current CELL, not
+                        // the grid widget, or screen readers announce the
+                        // bare container ("GridWindow") instead of a cell.
                         notebook.set_selection(0);
+                        grid.set_grid_cursor(0, 0);
+                        grid.make_cell_visible(0, 0);
                         grid.set_focus();
                     }
                     UiEvent::LoadFailed(msg) => {
