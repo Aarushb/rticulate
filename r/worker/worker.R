@@ -443,6 +443,53 @@ handle_eval <- function(id, req) {
       spoken_summary = summary))
   },
 
+  frequencies = function(id, req) {
+    df <- .worker$datasets[[as.character(req$dataset)]]
+    if (is.null(df)) {
+      return(.werr(id, "E_NO_DATASET", "No dataset loaded with that handle."))
+    }
+    vars <- unlist(req$params$vars)
+    if (is.null(vars) || length(vars) == 0 || !all(vars %in% names(df))) {
+      return(.werr(id, "E_VAR_NOT_FOUND",
+          "Every frequency variable must be a column of the dataset."))
+    }
+
+    blocks <- list()
+    summaries <- list()
+    for (v in vars) {
+      x <- df[[v]]
+      x_f <- as.factor(x)
+      tbl <- table(x_f)
+      levels_nm <- names(tbl)
+      counts <- as.numeric(tbl)
+      valid <- sum(counts)
+      pcts <- counts / valid * 100
+      cum <- cumsum(pcts)
+      rows <- lapply(seq_along(levels_nm), function(i) {
+        list(levels_nm[i], counts[i], pcts[i], pcts[i], cum[i])
+      })
+      blocks <- c(blocks, list(list(
+        kind = "table",
+        title = sprintf("Frequencies: %s", v),
+        columns = list(
+          list(name = "level", label = "Level", type = "string"),
+          list(name = "count", label = "Count", type = "integer"),
+          list(name = "percent", label = "Percent", type = "number", fmt = ".1f"),
+          list(name = "valid_percent", label = "Valid percent", type = "number", fmt = ".1f"),
+          list(name = "cum_percent", label = "Cumulative percent", type = "number", fmt = ".1f")),
+        rows = rows)))
+      top <- which.max(counts)
+      summaries <- c(summaries, sprintf(
+        "%s: %d levels, most frequent %s (%d of %d valid).",
+        v, length(levels_nm), levels_nm[top], counts[top], valid))
+    }
+    .wout(list(id = id, status = "done",
+      syntax = sprintf("table(df[%s])",
+        paste0("c(", paste0("'", vars, "'", collapse = ", "), ")")),
+      results = blocks,
+      spoken_summary = paste(summaries, collapse = " ")))
+  },
+
   descriptives = function(id, req) {
     df <- .worker$datasets[[as.character(req$dataset)]]
     if (is.null(df)) {
