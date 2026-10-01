@@ -220,6 +220,23 @@ fn main() {
         // --- Syntax editor --------------------------------------------
         let editor = StyledTextCtrl::builder(&panel).build();
         editor.set_text("# Generated code appears here as analyses run.\n");
+        // Escape inside the syntax editor returns to the grid: Scintilla
+        // swallows Tab for indentation, so the pane must not be a trap.
+        {
+            let grid_esc = grid.clone();
+            editor.on_char(move |event| {
+                let WindowEventData::Keyboard(ref key) = event else {
+                    event.skip(true);
+                    return;
+                };
+                const ESCAPE: i32 = 27;
+                if key.get_key_code() == Some(ESCAPE) {
+                    grid_esc.set_focus();
+                } else {
+                    event.skip(true);
+                }
+            });
+        }
 
         sizer.add(&notebook, 3, SizerFlag::Expand | SizerFlag::All, 4);
         if let Some(ref wv) = webview {
