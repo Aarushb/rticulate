@@ -849,30 +849,39 @@ fn main() {
             }
             ID_SHORTCUTS => {
                 let dialog = Dialog::builder(&frame, "Keyboard shortcuts")
-                    .with_size(420, 220)
+                    .with_size(520, 320)
                     .build();
                 let s = BoxSizer::builder(Orientation::Vertical).build();
-                for line in [
-                    "Ctrl+O  Open a CSV data file",
-                    "Ctrl+T  Independent samples t-test dialog",
-                    "Ctrl+R  Jump to results (View menu)",
-                    "Ctrl+Tab  Next page (Data / Variables)",
-                    "F1  This reference",
-                ] {
-                    s.add(
-                        &StaticText::builder(&dialog).with_label(line).build(),
-                        0,
-                        SizerFlag::All,
-                        4,
-                    );
-                }
+                // Read-only multiline text: it takes focus, NVDA reads it
+                // with the arrow keys, and the content can be selected and
+                // copied. Static labels would be invisible to Tab.
+                let text = TextCtrl::builder(&dialog)
+                    .with_style(
+                        TextCtrlStyle::MultiLine | TextCtrlStyle::ReadOnly,
+                    )
+                    .build();
+                text.set_value(
+                    "stataccess keyboard shortcuts\n\n\
+                     Ctrl+O  Open a CSV data file\n\
+                     Ctrl+T  Independent samples t-test dialog\n\
+                     Ctrl+R  Jump to results (output pane)\n\
+                     Ctrl+Tab  Next page (Data / Variables)\n\
+                     Ctrl+1  Data grid\n\
+                     Ctrl+2  Variables view\n\
+                     Ctrl+3  Results (output pane)\n\
+                     Ctrl+4  Syntax editor\n\
+                     Escape  Leave the current editor pane, back to the grid\n\
+                     F1  This reference\n",
+                );
+                s.add(&text, 1, SizerFlag::Expand | SizerFlag::All, 8);
                 let close = Button::builder(&dialog).with_label("Close").build();
                 {
                     let d = dialog.clone();
                     close.on_click(move |_| d.end_modal(5101));
                 }
-                s.add(&close, 0, SizerFlag::All, 4);
+                s.add(&close, 0, SizerFlag::All, 8);
                 dialog.set_sizer(s, true);
+                text.set_focus();
                 dialog.show_modal();
             }
             _ => {}
