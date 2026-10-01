@@ -236,6 +236,57 @@ handle_eval <- function(id, req) {
     summary <- sprintf("Computed variable %s (%s, %d missing).",
                        name, class(df[[name]])[1], sum(is.na(df[[name]])))
 
+  } else if (identical(op, "recode")) {
+    var <- params$var
+    if (is.null(var) || !var %in% names(df)) {
+      return(.werr(id, "E_VAR_NOT_FOUND", "Recode variable must be a column of the dataset."))
+    }
+    pairs <- params$pairs
+    if (is.null(pairs) || length(pairs) == 0) {
+      return(.werr(id, "E_BAD_EXPRESSION",
+          "Provide at least one old = new mapping."))
+    }
+    # Build chained ifelse: the last pair is evaluated last so earlier
+    # mappings win. String values must be quoted by the caller ("control"),
+    # numbers work bare (1).
+    build_ifelse <- function(pairs_list) {
+      # `[[` takes the column NAME as a string: df[["group"]], so pass the
+      # character value `var` directly, not as.name(var).
+      result_expr <- as.call(list(
+        as.name("[["),
+        as.name("df"), var))
+      for (p in rev(pairs_list)) {
+        cond <- as.call(list(
+          as.name("=="),
+          as.call(list(as.name("[["), as.name("df"), var)),
+          p$from_expr))
+        result_expr <- as.call(list(
+          as.name("ifelse"), cond, p$to_expr, result_expr))
+      }
+      result_expr
+    }
+    pairs_list <- lapply(pairs, function(p) {
+      from_expr <- tryCatch(parse(text = p$from)[[1]], error = function(e) NULL)
+      to_expr <- tryCatch(parse(text = p$new)[[1]], error = function(e) NULL)
+      if (is.null(from_expr) || is.null(to_expr)) return(NULL)
+      list(from_expr = from_expr, to_expr = to_expr)
+    })
+    if (any(vapply(pairs_list, is.null, logical(1)))) {
+      return(.werr(id, "E_BAD_EXPRESSION",
+          "Every old and new value must be a valid R expression."))
+    }
+    assign_call <- as.call(list(
+      as.name("<-"),
+      as.call(list(as.name("[["), as.name("df"), var)),
+      build_ifelse(pairs_list)))
+    syntax <- paste(deparse(assign_call, width.cutoff = 500L), collapse = " ")
+    err <- tryCatch({ eval(assign_call); NULL }, error = function(e) e)
+    if (inherits(err, "error")) {
+      return(.werr(id, "E_TRANSFORM_FAILED", conditionMessage(err)))
+    }
+    df <- .write_back(handle, df)
+    summary <- sprintf("Recoded variable %s with %d mapping(s).",
+                       var, length(pairs_list))
   } else {
     return(.werr(id, "E_UNKNOWN_TRANSFORM",
                  paste0("Unknown transform: ", op)))
