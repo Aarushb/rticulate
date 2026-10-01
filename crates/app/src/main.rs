@@ -27,6 +27,10 @@ const ID_SORT: i32 = 3006;
 const ID_FILTER: i32 = 3007;
 const ID_COMPUTE: i32 = 3008;
 const ID_NEXT_PAGE: i32 = 3009;
+const ID_VIEW_DATA: i32 = 3014;
+const ID_VIEW_VARS: i32 = 3015;
+const ID_VIEW_RESULTS: i32 = 3016;
+const ID_VIEW_SYNTAX: i32 = 3017;
 const ID_CORRELATION: i32 = 3010;
 const ID_CHISQ: i32 = 3011;
 const ID_ANOVA: i32 = 3012;
@@ -249,9 +253,29 @@ fn main() {
             .build();
         let view_menu = Menu::builder()
             .append_item(
-                ID_JUMP_RESULTS,
-                "Jump to &results\tCtrl+R",
+                ID_VIEW_DATA,
+                "&Data grid\tCtrl+1",
+                "Move focus to the data grid",
+            )
+            .append_item(
+                ID_VIEW_VARS,
+                "&Variables view\tCtrl+2",
+                "Move focus to the variables list",
+            )
+            .append_item(
+                ID_VIEW_RESULTS,
+                "&Results pane\tCtrl+3",
                 "Move focus to the newest result in the output pane",
+            )
+            .append_item(
+                ID_VIEW_SYNTAX,
+                "&Syntax editor\tCtrl+4",
+                "Move focus to the syntax editor",
+            )
+            .append_item(
+                ID_NEXT_PAGE,
+                "Next &page\tCtrl+Tab",
+                "Switch between the Data and Variables views",
             )
             .build();
         let help_menu = Menu::builder()
@@ -827,6 +851,23 @@ fn main() {
                 s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
                 dialog.set_sizer(s, true);
                 dialog.show_modal();
+            }
+            ID_VIEW_DATA => {
+                notebook.set_selection(0);
+                grid.set_focus();
+            }
+            ID_VIEW_VARS => {
+                notebook.set_selection(1);
+                vars_list.set_focus();
+            }
+            ID_VIEW_RESULTS => {
+                if let Some(ref wv) = webview {
+                    wv.set_focus();
+                    wv.run_script("document.getElementById('results-top').focus();");
+                }
+            }
+            ID_VIEW_SYNTAX => {
+                editor.set_focus();
             }
             ID_NEXT_PAGE => {
                 notebook.advance_selection(true);
