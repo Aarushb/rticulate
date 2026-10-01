@@ -119,9 +119,26 @@ handle_eval <- function(id, req) {
 # the generated syntax plus the updated variable metadata.
 
 .parse_expr <- function(text) {
-  parsed <- tryCatch(parse(text = text), error = function(e) NULL)
-  if (is.null(parsed) || length(parsed) != 1L) return(NULL)
-  parsed[[1L]]
+  # Returns list(ok, expr, message): the message carries R's own parse
+  # error (e.g. "unexpected ')'") so a rejected expression teaches the
+  # fix instead of just blocking.
+  if (is.null(text) || !nzchar(trimws(text))) {
+    return(list(ok = FALSE, message = "The expression is empty."))
+  }
+  parsed <- tryCatch(parse(text = text), error = function(e) e)
+  if (inherits(parsed, "error")) {
+    # R prefixes "<text>:1:11: " and appends the echoed line plus a caret;
+    # speech only needs the first line's actual complaint.
+    msg <- strsplit(conditionMessage(parsed), "
+", fixed = TRUE)[[1]][1]
+    msg <- sub("^<text>:[0-9]+:[0-9]+: ", "", msg)
+    return(list(ok = FALSE, message = msg))
+  }
+  if (length(parsed) != 1L) {
+    return(list(ok = FALSE,
+                message = "Enter exactly one expression."))
+  }
+  list(ok = TRUE, expr = parsed[[1L]])
 }
 
 .dataset_info_payload <- function(handle, df) {
@@ -175,11 +192,11 @@ handle_eval <- function(id, req) {
                        var, if (decreasing) "descending" else "ascending", nrow(df))
 
   } else if (identical(op, "filter")) {
-    expr <- .parse_expr(params$expr %||% "")
-    if (is.null(expr)) {
-      return(.werr(id, "E_BAD_EXPRESSION",
-          "The filter condition is not a valid R expression."))
+    pe <- .parse_expr(params$expr %||% "")
+    if (!pe$ok) {
+      return(.werr(id, "E_BAD_EXPRESSION", pe$message))
     }
+    expr <- pe$expr
     call <- bquote(df <- subset(df, .(expr)))
     syntax <- paste(deparse(call, width.cutoff = 500L), collapse = " ")
     before <- nrow(df)
@@ -197,11 +214,11 @@ handle_eval <- function(id, req) {
       return(.werr(id, "E_BAD_NAME",
           "Variable names must be valid R names (letters, digits, dot, underscore; not starting with a digit)."))
     }
-    expr <- .parse_expr(params$expr %||% "")
-    if (is.null(expr)) {
-      return(.werr(id, "E_BAD_EXPRESSION",
-          "The compute expression is not a valid R expression."))
+    pe <- .parse_expr(params$expr %||% "")
+    if (!pe$ok) {
+      return(.werr(id, "E_BAD_EXPRESSION", pe$message))
     }
+    expr <- pe$expr
     # as.call for the same reason as sort; deparses to: df$delta <- with(df, abs(extra))
     call <- as.call(list(
       as.name("<-"),
