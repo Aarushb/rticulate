@@ -217,7 +217,10 @@ if (!identical(rec$status, "done")) {
   }
   fail("recode did not complete")
 }
-if (!grepl("ifelse", rec$syntax)) fail("recode syntax missing ifelse")
+if (!grepl("df[[\"group\"]][df[[\"group\"]] == 1] <- 11",
+           rec$syntax, fixed = TRUE)) {
+  fail(paste0("recode syntax not the eager subset form: ", rec$syntax))
+}
 
 # linear regression on the numeric group code: slope t equals the
 # canonical t in magnitude (1.8608), R-squared = 0.1613, and the intercept
