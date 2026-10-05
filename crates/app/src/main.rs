@@ -365,6 +365,11 @@ fn main() {
                 "Next &page\tCtrl+Tab",
                 "Switch between the Data and Variables views",
             )
+            .append_item(
+                ID_JUMP_RESULTS,
+                "Jump to newest &result\tCtrl+R",
+                "Move focus to the newest result in the output pane",
+            )
             .build();
         let help_menu = Menu::builder()
             .append_item(
