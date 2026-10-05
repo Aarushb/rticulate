@@ -39,3 +39,6 @@ htmlcov/
 
 # --- Local build tools (portable cmake etc.) ---
 tools/
+
+# wxWidgets app-generated settings directory
+Settings/
