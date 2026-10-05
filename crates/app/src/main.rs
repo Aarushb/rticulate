@@ -520,6 +520,28 @@ fn main() {
                 }
                 by.set_selection(0);
 
+                // Space on the focused item must toggle its checkbox;
+                // some NVDA focus paths bypass the native toggle, so bind
+                // it explicitly on the list itself.
+                {
+                    let vars_c = vars.clone();
+                    vars.on_char(move |event| {
+                        let WindowEventData::Keyboard(ref key) = event else {
+                            event.skip(true);
+                            return;
+                        };
+                        const SPACE: i32 = 32;
+                        if key.get_key_code() == Some(SPACE) {
+                            if let Some(sel) = vars_c.get_selection() {
+                                let now = !vars_c.is_checked(sel);
+                                vars_c.check(sel, now);
+                            }
+                        } else {
+                            event.skip(true);
+                        }
+                    });
+                }
+
                 let ok = Button::builder(&dialog).with_label("Run descriptives").build();
                 let cancel = Button::builder(&dialog).with_label("Cancel").build();
                 let dialog_ok = dialog.clone();
@@ -603,6 +625,25 @@ fn main() {
                     clear_sel.on_click(move |_| {
                         for i in 0..vars_c.get_count() {
                             vars_c.check(i, false);
+                        }
+                    });
+                }
+
+                {
+                    let vars_c = vars.clone();
+                    vars.on_char(move |event| {
+                        let WindowEventData::Keyboard(ref key) = event else {
+                            event.skip(true);
+                            return;
+                        };
+                        const SPACE: i32 = 32;
+                        if key.get_key_code() == Some(SPACE) {
+                            if let Some(sel) = vars_c.get_selection() {
+                                let now = !vars_c.is_checked(sel);
+                                vars_c.check(sel, now);
+                            }
+                        } else {
+                            event.skip(true);
                         }
                     });
                 }
