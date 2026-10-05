@@ -596,8 +596,12 @@ handle_eval <- function(id, req) {
       }
     }
 
-    titled_rows <- mapply(function(r, lab) c(list(label = lab), r),
-                          rows, row_labels, SIMPLIFY = FALSE)
+    # Row vectors carry R names (n, mean, ...); jsonlite would serialize a
+    # named list as a JSON object, which the GUI's typed decoder rejects.
+    # Strip names so every row is a plain JSON array with label first.
+    titled_rows <- mapply(
+      function(r, lab) unname(c(list(label = lab), unname(r))),
+      rows, row_labels, SIMPLIFY = FALSE)
     table_block <- list(
       kind = "table",
       title = if (is.null(by)) "Descriptives" else paste0("Descriptives by ", by),
