@@ -295,9 +295,34 @@ fn main() {
                 "Means, standard deviations, medians, and ranges",
             )
             .append_item(
+                ID_FREQUENCIES,
+                "&Frequencies...",
+                "Count tables for categorical variables",
+            )
+            .append_item(
                 ID_TTEST,
-                "&Independent samples t-test...\tCtrl+T",
+                "&Independent samples t-test...	Ctrl+T",
                 "Compare two group means",
+            )
+            .append_item(
+                ID_CORRELATION,
+                "&Correlation...",
+                "Correlation between two numeric variables",
+            )
+            .append_item(
+                ID_CHISQ,
+                "Chi-&square test of independence...",
+                "Test association between two categorical variables",
+            )
+            .append_item(
+                ID_ANOVA,
+                "One-&way ANOVA...",
+                "Compare means across two or more groups",
+            )
+            .append_item(
+                ID_REGRESSION,
+                "Linear re&gression...",
+                "Predict a numeric variable from one or more predictors",
             )
             .build();
         let data_menu = Menu::builder()
