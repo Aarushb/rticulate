@@ -565,9 +565,11 @@ fn main() {
                     if chosen.is_empty() {
                         return;
                     }
+                    // get_selection is 0-based: item 0 is "(none)",
+                    // item 1 is the first real grouping variable.
                     let grouping = match by_c.get_selection() {
                         Some(0) | None => None,
-                        Some(k) => by_c.get_string(k as u32 - 1),
+                        Some(k) => by_c.get_string(k),
                     };
                     state_run.host.send(Cmd::AnalyzeDescriptives {
                         vars: chosen,
