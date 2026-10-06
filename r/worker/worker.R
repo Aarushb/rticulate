@@ -59,27 +59,52 @@ handle_load_data <- function(id, req) {
     return(.werr(id, "E_FILE_NOT_FOUND",
                  paste0("File not found: ", path)))
   }
-  df <- tryCatch(
-    utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE),
-    error = function(e) NULL)
-  if (is.null(df)) {
-    return(.werr(id, "E_READ_FAILED",
-                 paste0("Could not read file as CSV: ", path)))
+  ext <- tolower(tools::file_ext(path))
+  df <- tryCatch({
+    if (ext == "sav") {
+      if (!requireNamespace("haven", quietly = TRUE)) {
+        stop("The haven package is required for SPSS files.", call. = FALSE)
+      }
+      as.data.frame(haven::read_sav(path))
+    } else if (ext %in% c("xlsx", "xls")) {
+      if (!requireNamespace("readxl", quietly = TRUE)) {
+        stop("The readxl package is required for Excel files.", call. = FALSE)
+      }
+      as.data.frame(readxl::read_excel(path))
+    } else {
+      utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE)
+    }
+  }, error = function(e) e)
+  if (inherits(df, "error")) {
+    return(.werr(id, "E_READ_FAILED", conditionMessage(df)))
   }
+
+  # Excel/SPSS sources are mirrored to a CSV session file: the GUI reads
+  # that file for its grid, and transforms write back to it, so the file
+  # remains the single shared truth regardless of source format.
+  session_csv <- path
+  if (ext != "csv") {
+    session_csv <- paste0(tools::file_path_sans_ext(path), ".import.csv")
+    utils::write.csv(df, session_csv, row.names = FALSE, na = "")
+    df <- utils::read.csv(session_csv, stringsAsFactors = FALSE,
+                          check.names = FALSE)
+  }
+
   meta <- .read_meta(req$meta_path)
   labels <- if (!is.null(meta$labels)) meta$labels else list()
 
   handle <- as.character(.worker$next_dataset_id)
   .worker$next_dataset_id <- .worker$next_dataset_id + 1L
   .worker$datasets[[handle]] <- df
-  .worker$paths[[handle]] <- path
+  .worker$paths[[handle]] <- session_csv
 
   vars <- lapply(names(df), function(nm) {
     .var_info(df[[nm]], nm, labels[[nm]])
   })
   .wout(list(id = id, status = "dataset", dataset = list(
     n_rows = nrow(df), n_vars = ncol(df), variables = vars,
-    handle = handle)))
+    handle = handle,
+    session_csv = if (ext != "csv") session_csv else NULL)))
 }
 
 # --- user eval -------------------------------------------------------------
