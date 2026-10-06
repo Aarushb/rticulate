@@ -284,7 +284,7 @@ fn main() {
 
         // --- Menus ------------------------------------------------------
         let file_menu = Menu::builder()
-            .append_item(ID_OPEN, "&Open data (CSV)...\tCtrl+O", "Open a CSV data file")
+            .append_item(ID_OPEN, "&Open data...\tCtrl+O", "Open a CSV, Excel, or SPSS data file")
             .append_separator()
             .append_item(ID_EXIT, "E&xit\tAlt+F4", "Exit the application")
             .build();

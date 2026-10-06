@@ -109,6 +109,10 @@ pub struct DatasetInfo {
     /// worker; kept opaque here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<String>,
+    /// For Excel/SPSS sources the worker mirrors the data to a CSV session
+    /// file; the GUI reads its grid from that mirror.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_csv: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
