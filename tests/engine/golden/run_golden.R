@@ -31,6 +31,23 @@ ok <- file.copy("tests/engine/golden/fixtures/sleep.csv", session,
                 overwrite = TRUE)
 if (!ok) fail("could not create the temp session file")
 
+# Excel/SPSS import fixtures: created on the fly so no binaries in git,
+# then loaded through the worker to prove both converters.
+xlsx_file <- file.path(tempdir(), "sleep_import.xlsx")
+sav_file <- file.path(tempdir(), "sleep_import.sav")
+writexl::write_xlsx(
+  data.frame(extra = c(0.7, -1.6, -0.2, -1.2, -0.1, 3.4, 3.7, 0.8, 0.0,
+                       2.0, 1.9, 0.8, 1.1, 0.1, -0.1, 4.4, 5.5, 1.6, 4.6, 3.4),
+             group = c(1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                       2, 2, 2, 2, 2, 2, 2, 2, 2, 2)),
+  xlsx_file)
+haven::write_sav(
+  data.frame(extra = c(0.7, -1.6, -0.2, -1.2, -0.1, 3.4, 3.7, 0.8, 0.0,
+                       2.0, 1.9, 0.8, 1.1, 0.1, -0.1, 4.4, 5.5, 1.6, 4.6, 3.4),
+             group = c(1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                       2, 2, 2, 2, 2, 2, 2, 2, 2, 2)),
+  sav_file)
+
 requests <- c(
   '{"op":"init","v":1}',
   paste0('{"op":"load_data","id":1,"path":',
@@ -48,8 +65,15 @@ requests <- c(
   '{"op":"eval","id":7,"code":"paste(nrow(df), ncol(df), df$extra[1], df$delta[1])"}',
   '{"op":"transform","id":47,"dataset":1,"op_name":"recode","params":{"var":"group","pairs":[{"from":"1","new":"11"},{"from":"2","new":"22"}]}}',
   '{"op":"eval","id":48,"code":"paste(sort(unique(df$group)), collapse = \",\\")"}',
+  paste0('{"op":"load_data","id":50,"path":',
+         jsonlite::toJSON(normalizePath(xlsx_file, winslash = "/"), auto_unbox = TRUE), "}"),
+  '{"op":"transform","id":51,"dataset":2,"op_name":"sort","params":{"var":"extra","descending":true}}',
+  '{"op":"eval","id":52,"code":"paste(nrow(df), df$extra[1])"}',
+  paste0('{"op":"load_data","id":53,"path":',
+         jsonlite::toJSON(normalizePath(sav_file, winslash = "/"), auto_unbox = TRUE), "}"),
+  '{"op":"eval","id":54,"code":"nrow(df)"}',
   '{"op":"load_data","id":41,"path":"tests/engine/golden/fixtures/treatment_outcome.csv"}',
-  '{"op":"analyze","id":42,"analysis":"chisq.independence","dataset":2,"params":{"row":"treatment","col":"outcome","correct":true}}',
+  '{"op":"analyze","id":42,"analysis":"chisq.independence","dataset":4,"params":{"row":"treatment","col":"outcome","correct":true}}',
   '{"op":"shutdown"}'
 )
 
@@ -179,13 +203,14 @@ checks <- list(
   list(g2, 2, 2.33, 2.0022487, 1.75, -0.1, 5.5))
 for (chk in checks) {
   row <- chk[[1]]
-  if (abs(as.numeric(row$n) - 10) > 0 || abs(as.numeric(row$missing) - 0) > 0 ||
-      abs(as.numeric(row$mean) - chk[[3]]) > 1e-4 ||
-      abs(as.numeric(row$sd) - chk[[4]]) > 1e-4 ||
-      abs(as.numeric(row$median) - chk[[5]]) > 1e-4 ||
-      abs(as.numeric(row$min) - chk[[6]]) > 1e-4 ||
-      abs(as.numeric(row$max) - chk[[7]]) > 1e-4) {
-    fail(paste0("descriptives row wrong: ", row$label))
+  # Rows are unnamed JSON arrays now: label, n, missing, mean, sd, median, min, max
+  if (abs(as.numeric(row[[2]]) - 10) > 0 || abs(as.numeric(row[[3]]) - 0) > 0 ||
+      abs(as.numeric(row[[4]]) - chk[[3]]) > 1e-4 ||
+      abs(as.numeric(row[[5]]) - chk[[4]]) > 1e-4 ||
+      abs(as.numeric(row[[6]]) - chk[[5]]) > 1e-4 ||
+      abs(as.numeric(row[[7]]) - chk[[6]]) > 1e-4 ||
+      abs(as.numeric(row[[8]]) - chk[[7]]) > 1e-4) {
+    fail(paste0("descriptives row wrong: ", row[[1]]))
   }
 }
 if (!grepl("sapply", desc$syntax)) fail("descriptives syntax missing sapply")
@@ -252,7 +277,7 @@ if (abs(as.numeric(fitrow[[1]]) - 0.1613329) > 1e-4 ||
 # chi-square: the 2x2 treatment/outcome fixture (60, 40 / 30, 70) with
 # Yates gives X-squared = 16.99, df = 1, p = 3.76e-05 by hand;
 # Cramer's V = sqrt(16.99/200) = 0.2914
-chi <- parsed[[17]]
+chi <- parsed[[22]]
 if (!identical(chi$status, "done")) {
   if (identical(chi$status, "error")) {
     fail(paste0("chi-square errored: ", chi$error$message))
@@ -300,6 +325,26 @@ final <- parsed[[13]]
 if (!identical(final$status, "done")) fail("final eval failed")
 if (!identical(final$output, "[1] \"10 3 3.7 3.7\"")) {
   fail(paste0("final state wrong: ", final$output %||% "NULL"))
+}
+
+# excel import: session csv mirrors the data; sort ran on it
+by_id <- function(id) {
+  for (p in parsed) if (!is.null(p$id) && p$id == id) return(p)
+  NULL
+}
+xlsx_eval <- by_id(52)
+if (is.null(xlsx_eval) || !identical(xlsx_eval$status, "done")) {
+  fail("xlsx eval failed")
+}
+if (!grepl("20 5.5", xlsx_eval$output %||% "")) {
+  fail(paste0("xlsx session wrong: ", xlsx_eval$output %||% "NULL"))
+}
+sav_eval <- by_id(54)
+if (is.null(sav_eval) || !identical(sav_eval$status, "done")) {
+  fail("sav eval failed")
+}
+if (!grepl("20", sav_eval$output %||% "")) {
+  fail(paste0("sav session wrong: ", sav_eval$output %||% "NULL"))
 }
 
 cat("GOLDEN TESTS PASSED:", length(parsed),
