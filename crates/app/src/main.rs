@@ -264,6 +264,48 @@ fn main() {
         notebook.add_page(&data_page, "Data", true, None);
         notebook.add_page(&vars_page, "Variables", false, None);
 
+        // --- Console page: type R, see the result in the same view ------
+        let console_page = Panel::builder(&notebook).build();
+        let console_out = TextCtrl::builder(&console_page)
+            .with_style(
+                TextCtrlStyle::MultiLine | TextCtrlStyle::ReadOnly,
+            )
+            .build();
+        let console_in_label = StaticText::builder(&console_page)
+            .with_label("R console (Enter runs, code sees the dataset as df):")
+            .build();
+        let console_in = TextCtrl::builder(&console_page).build();
+        let console_sizer = BoxSizer::builder(Orientation::Vertical).build();
+        console_sizer.add(&console_out, 1, SizerFlag::Expand | SizerFlag::All, 0);
+        console_sizer.add(&console_in_label, 0, SizerFlag::All, 4);
+        console_sizer.add(&console_in, 0, SizerFlag::Expand | SizerFlag::All, 4);
+        console_page.set_sizer(console_sizer, true);
+        notebook.add_page(&console_page, "Console", false, None);
+        console_out.set_value(
+            "R console. The loaded dataset is df; Enter runs the line.
+",
+        );
+        let state_console = Arc::clone(&state);
+        {
+            let console_in_c = console_in.clone();
+            console_in.on_char(move |event| {
+                let WindowEventData::Keyboard(ref key) = event else {
+                    event.skip(true);
+                    return;
+                };
+                const RETURN: i32 = 13;
+                if key.get_key_code() == Some(RETURN) {
+                    let code = console_in_c.get_value();
+                    if !code.trim().is_empty() {
+                        state_console.host.send(Cmd::ConsoleEval { code });
+                    }
+                    console_in_c.set_value("");
+                } else {
+                    event.skip(true);
+                }
+            });
+        }
+
         // --- Results pane (HTML in an embedded web view; Edge only) ----
         let webview = if WebView::is_backend_available(WebViewBackend::Edge) {
             let wv = WebView::builder(&panel)
@@ -1440,6 +1482,15 @@ fn main() {
                     UiEvent::AnalysisFailed(msg) => {
                         say(&format!("Analysis failed: {msg}"));
                         frame.set_status_text(&format!("Analysis failed: {msg}"), 0);
+                    }
+                    UiEvent::ConsoleDone { code, output } => {
+                        let entry = format!(
+                            "> {}
+{}
+", code, output
+                        );
+                        console_out.append_text(&entry);
+                        console_out.set_insertion_point_end();
                     }
                     UiEvent::TransformDone {
                         summary,

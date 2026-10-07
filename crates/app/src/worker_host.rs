@@ -22,6 +22,10 @@ pub enum UiEvent {
         blocks: Vec<ResultBlock>,
     },
     AnalysisFailed(String),
+    ConsoleDone {
+        code: String,
+        output: String,
+    },
     TransformDone {
         summary: String,
         syntax: String,
@@ -97,6 +101,9 @@ pub enum Cmd {
     TransformRecode {
         var: String,
         pairs: Vec<(String, String)>,
+    },
+    ConsoleEval {
+        code: String,
     },
 }
 
@@ -228,6 +235,35 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                         ),
                     },
                     Err(e) => push(&sink, UiEvent::AnalysisFailed(e.to_string())),
+                }
+            }
+            Cmd::ConsoleEval { code } => {
+                let resp = sup.request(engine::protocol::Request::Eval {
+                    code: code.clone(),
+                });
+                match resp {
+                    Ok(r) => match r.status {
+                        engine::protocol::ResponseStatus::Done { output, .. } => {
+                            push(&sink, UiEvent::ConsoleDone {
+                                code,
+                                output: output.unwrap_or_default(),
+                            });
+                        }
+                        engine::protocol::ResponseStatus::Error { error } => {
+                            push(&sink, UiEvent::ConsoleDone {
+                                code,
+                                output: format!("Error: {}", error.message),
+                            });
+                        }
+                        other => push(&sink, UiEvent::ConsoleDone {
+                            code,
+                            output: format!("Error: unexpected reply {other:?}"),
+                        }),
+                    },
+                    Err(e) => push(&sink, UiEvent::ConsoleDone {
+                        code,
+                        output: format!("Error: {e}"),
+                    }),
                 }
             }
             Cmd::Transform(kind) => {
