@@ -17,7 +17,7 @@ Point-and-click statistics software solves the structure problem with dialogs, t
 - **Syntax you can take with you**: every dialog shows the R code it generated, in a syntax editor you can edit and rerun. The code shown is byte-identical to the code that ran, because the R engine generates it and the interface never rewrites it.
 - **Keyboard first**: mnemonics everywhere, direct pane jumps (Ctrl+1 through Ctrl+4), a shortcut reference under F1, Enter to run and Escape to close in every dialog.
 
-Under the hood it is a native wxWidgets interface (via the wxDragon Rust binding, statically linked into one small executable) talking to a persistent R process, with speech going through a live region rather than stealing focus. The analysis layer is verified against canonical textbook datasets in automated tests: the sleep-data t-test, ANOVA, and regression values you find in R's own documentation.
+Under the hood it is a native wxWidgets interface (via the wxDragon Rust binding, statically linked into a single ~10 MB executable with no runtime dependencies beyond R itself) talking to a persistent R process, with speech going through a live region rather than stealing focus. The analysis layer is verified against canonical textbook datasets in automated tests: the sleep-data t-test, ANOVA, and regression values you find in R's own documentation.
 
 ## Status
 

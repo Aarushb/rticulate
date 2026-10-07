@@ -14,3 +14,7 @@ thiserror = "2"
 csv = "1"
 live-region = "0.3"
 wxdragon = { version = "0.9.22", default-features = false, features = ["webview", "stc"] }
+
+[profile.release]
+strip = true
+lto = "thin"
