@@ -105,6 +105,12 @@ fn results_shell() -> String {
  .note-info { color: #333; }
  .note-warning { color: #8a6d00; }
  .note-error { color: #a00; font-weight: bold; }
+ @media (prefers-color-scheme: dark) {
+   body { background: #202020; color: #e8e8e8; }
+   th { background: #3a3a3a; }
+   th, td { border-color: #666; }
+   h2:focus, p:focus { outline-color: #6ab0ff; }
+ }
 </style></head>
 <body>
 <h1 id="results-top" tabindex="-1">Results</h1>
