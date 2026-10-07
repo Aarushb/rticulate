@@ -15,6 +15,10 @@ pub enum UiEvent {
     WorkerReady(EngineInfo),
     WorkerUnavailable(String),
     DatasetLoaded(DatasetInfo),
+    DatasetSwitched {
+        id: u64,
+        info: DatasetInfo,
+    },
     LoadFailed(String),
     AnalysisDone {
         syntax: String,
@@ -105,6 +109,9 @@ pub enum Cmd {
     ConsoleEval {
         code: String,
     },
+    SwitchDataset {
+        index: usize,
+    },
 }
 
 pub struct EngineHost {
@@ -164,7 +171,8 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
         }
     }
 
-    let mut latest_dataset: Option<(u64, DatasetInfo)> = None;
+    let mut datasets: Vec<(u64, DatasetInfo)> = Vec::new();
+    let mut active: usize = 0;
 
     while let Ok(cmd) = cmd_rx.recv() {
         match cmd {
@@ -176,8 +184,9 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                     Ok(resp) => match resp.status {
                         engine::protocol::ResponseStatus::Dataset { dataset } => {
                             let handle = dataset.handle.clone().unwrap_or_default();
-                            let id = handle.parse::<u64>().unwrap_or(latest_dataset_len());
-                            latest_dataset = Some((id, dataset.clone()));
+                            let id = handle.parse::<u64>().unwrap_or(datasets.len() as u64 + 1);
+                            active = datasets.len();
+                            datasets.push((id, dataset.clone()));
                             push(&sink, UiEvent::DatasetLoaded(dataset));
                         }
                         engine::protocol::ResponseStatus::Error { error } => {
@@ -192,7 +201,7 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                 }
             }
             Cmd::TransformRecode { var, pairs } => {
-                let dataset = latest_dataset.as_ref().map(|(id, _)| *id).unwrap_or(0);
+                let dataset = datasets.get(active).map(|(id, _)| *id).unwrap_or(0);
                 let pair_json: Vec<serde_json::Value> = pairs
                     .iter()
                     .map(|(from, new)| {
@@ -237,6 +246,16 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                     Err(e) => push(&sink, UiEvent::AnalysisFailed(e.to_string())),
                 }
             }
+            Cmd::SwitchDataset { index } => {
+                if index < datasets.len() {
+                    active = index;
+                    let (id, info) = &datasets[index];
+                    push(&sink, UiEvent::DatasetSwitched {
+                        id: *id,
+                        info: info.clone(),
+                    });
+                }
+            }
             Cmd::ConsoleEval { code } => {
                 let resp = sup.request(engine::protocol::Request::Eval {
                     code: code.clone(),
@@ -267,7 +286,7 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                 }
             }
             Cmd::Transform(kind) => {
-                let dataset = latest_dataset.as_ref().map(|(id, _)| *id).unwrap_or(0);
+                let dataset = datasets.get(active).map(|(id, _)| *id).unwrap_or(0);
                 let resp = sup.request(engine::protocol::Request::Transform {
                     dataset,
                     op_name: kind.op_name().into(),
@@ -305,7 +324,7 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                 }
             }
             Cmd::AnalyzeCorrelation { x, y, method } => {
-                let dataset = latest_dataset.as_ref().map(|(id, _)| *id).unwrap_or(0);
+                let dataset = datasets.get(active).map(|(id, _)| *id).unwrap_or(0);
                 let resp = sup.request(engine::protocol::Request::Analyze {
                     analysis: "correlation".into(),
                     dataset,
@@ -338,7 +357,7 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                 }
             }
             Cmd::AnalyzeChiSquare { row, col, correct } => {
-                let dataset = latest_dataset.as_ref().map(|(id, _)| *id).unwrap_or(0);
+                let dataset = datasets.get(active).map(|(id, _)| *id).unwrap_or(0);
                 let resp = sup.request(engine::protocol::Request::Analyze {
                     analysis: "chisq.independence".into(),
                     dataset,
@@ -370,7 +389,7 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                 }
             }
             Cmd::AnalyzeOneWayAnova { dv, group } => {
-                let dataset = latest_dataset.as_ref().map(|(id, _)| *id).unwrap_or(0);
+                let dataset = datasets.get(active).map(|(id, _)| *id).unwrap_or(0);
                 let resp = sup.request(engine::protocol::Request::Analyze {
                     analysis: "anova.oneway".into(),
                     dataset,
@@ -400,7 +419,7 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                 }
             }
             Cmd::AnalyzeRegression { dv, ivs } => {
-                let dataset = latest_dataset.as_ref().map(|(id, _)| *id).unwrap_or(0);
+                let dataset = datasets.get(active).map(|(id, _)| *id).unwrap_or(0);
                 let resp = sup.request(engine::protocol::Request::Analyze {
                     analysis: "regression.linear".into(),
                     dataset,
@@ -430,7 +449,7 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                 }
             }
             Cmd::AnalyzeDescriptives { vars, by } => {
-                let dataset = latest_dataset.as_ref().map(|(id, _)| *id).unwrap_or(0);
+                let dataset = datasets.get(active).map(|(id, _)| *id).unwrap_or(0);
                 let resp = sup.request(engine::protocol::Request::Analyze {
                     analysis: "descriptives".into(),
                     dataset,
@@ -462,7 +481,7 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                 }
             }
             Cmd::AnalyzeFrequencies { vars } => {
-                let dataset = latest_dataset.as_ref().map(|(id, _)| *id).unwrap_or(0);
+                let dataset = datasets.get(active).map(|(id, _)| *id).unwrap_or(0);
                 let resp = sup.request(engine::protocol::Request::Analyze {
                     analysis: "frequencies".into(),
                     dataset,
@@ -492,10 +511,7 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                 }
             }
             Cmd::AnalyzeIndependentTTest { dv, group } => {
-                let dataset = latest_dataset
-                    .as_ref()
-                    .map(|(id, _)| *id)
-                    .unwrap_or(0);
+                let dataset = datasets.get(active).map(|(id, _)| *id).unwrap_or(0);
                 let resp = sup.request(engine::protocol::Request::Analyze {
                     analysis: "t_test.independent".into(),
                     dataset,
@@ -536,10 +552,6 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
             }
         }
     }
-}
-
-fn latest_dataset_len() -> u64 {
-    0
 }
 
 /// Resolve Rscript + the worker script. Order: explicit env override, the

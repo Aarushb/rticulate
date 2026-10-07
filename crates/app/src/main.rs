@@ -38,11 +38,14 @@ const ID_REGRESSION: i32 = 3013;
 const ID_DESCRIPTIVES: i32 = 3018;
 const ID_FREQUENCIES: i32 = 3019;
 const ID_RECODE: i32 = 3020;
+const ID_SWITCH_DATASET: i32 = 3021;
 const ID_JUMP_RESULTS: i32 = 3005;
 
 struct AppState {
     host: EngineHost,
     dataset: Mutex<Option<DatasetInfo>>,
+    datasets: Mutex<Vec<(u64, DatasetInfo)>>,
+    active_dataset: Mutex<usize>,
     csv_path: Mutex<Option<PathBuf>>,
     /// The live region through which non-focus events are spoken (analysis
     /// lifecycle and results, never anything a native control announces).
@@ -231,6 +234,8 @@ fn main() {
         let state = Arc::new(AppState {
             host: EngineHost::start(),
             dataset: Mutex::new(None),
+            datasets: Mutex::new(Vec::new()),
+            active_dataset: Mutex::new(0),
             csv_path: Mutex::new(None),
             announcer: Mutex::new(Some(announcer)),
         });
@@ -405,6 +410,12 @@ fn main() {
                 ID_RECODE,
                 "Rec&ode into values...",
                 "Replace specific values of a variable",
+            )
+            .append_separator()
+            .append_item(
+                ID_SWITCH_DATASET,
+                "&Switch active dataset...",
+                "Choose which loaded dataset analyses run on",
             )
             .build();
         let view_menu = Menu::builder()
@@ -1336,6 +1347,73 @@ fn main() {
                 dialog.set_sizer(s, true);
                 dialog.show_modal();
             }
+            ID_SWITCH_DATASET => {
+                let list_snapshot = state_open
+                    .datasets
+                    .lock()
+                    .ok()
+                    .map(|l| l.clone())
+                    .unwrap_or_default();
+                if list_snapshot.is_empty() {
+                    frame.set_status_text("No datasets loaded yet.", 0);
+                    return;
+                }
+                let active = state_open.active_dataset.lock().ok()
+                    .map(|a| *a).unwrap_or(0);
+
+                let dialog =
+                    Dialog::builder(&frame, "Switch Active Dataset")
+                        .with_size(520, 300)
+                        .build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+
+                let list_label = StaticText::builder(&dialog)
+                    .with_label("Loaded datasets (radio selects the one analyses run on):")
+                    .build();
+                // A check list where exactly one is checked models the radio;
+                // keyboard: arrows + space, same interaction as elsewhere.
+                let choices = ListBox::builder(&dialog).build();
+                let mut index_map: Vec<u64> = Vec::new();
+                for (i, (id, info)) in list_snapshot.iter().enumerate() {
+                    choices.append(&format!(
+                        "{}: dataset {} ({} rows, {} variables){}",
+                        i + 1, id, info.n_rows, info.n_vars,
+                        if i == active { "  [active]" } else { "" }
+                    ));
+                    index_map.push(*id);
+                }
+                if active < list_snapshot.len() {
+                    choices.set_selection(active as u32, true);
+                }
+
+                let ok = Button::builder(&dialog).with_label("Switch").build();
+                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let choices_c = choices.clone();
+                ok.on_click(move |_| {
+                    let sel = choices_c.get_selection();
+                    if let Some(sel) = sel {
+                        let id = index_map.get(sel as usize).copied().unwrap_or(0);
+                        state_run.host.send(Cmd::SwitchDataset { index: sel as usize });
+                        let _ = id;
+                    }
+                    dialog_ok.end_modal(5100);
+                });
+                {
+                    let d = dialog.clone();
+                    cancel.on_click(move |_| d.end_modal(5101));
+                }
+
+                s.add(&list_label, 0, SizerFlag::All, 4);
+                s.add(&choices, 1, SizerFlag::Expand | SizerFlag::All, 4);
+                let run_buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                run_buttons.add(&ok, 0, SizerFlag::All, 4);
+                run_buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&run_buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
             ID_JUMP_RESULTS => {
                 if let Some(ref wv) = webview {
                     wv.set_focus();
@@ -1423,8 +1501,17 @@ fn main() {
                             &format!("Loaded {} rows, {} variables.", info.n_rows, info.n_vars),
                             0,
                         );
-                        if let Ok(mut slot) = state_pump.dataset.lock() {
+                        {
+                            let mut slot = state_pump.dataset.lock().unwrap();
                             *slot = Some(info.clone());
+                            let mut list = state_pump.datasets.lock().unwrap();
+                            let handle = info.handle.clone().unwrap_or_default();
+                            let id = handle.parse::<u64>().unwrap_or(list.len() as u64 + 1);
+                            let pos = match list.iter().position(|(i, _)| *i == id) {
+                                Some(pos) => pos,
+                                None => list.len() - 1,
+                            };
+                            *state_pump.active_dataset.lock().unwrap() = pos;
                         }
                         // Excel/SPSS sources load through a CSV mirror the
                         // worker writes; the grid reads the mirror, not the
@@ -1486,6 +1573,29 @@ fn main() {
                         console_out.set_insertion_point_end();
                         frame.set_status_text(
                             &format!("Console: {}", output),
+                            0,
+                        );
+                    }
+                    UiEvent::DatasetSwitched { id, info } => {
+                        if let Ok(mut slot) = state_pump.dataset.lock() {
+                            *slot = Some(info.clone());
+                        }
+                        if let Some(csv) = &info.session_csv {
+                            if let Ok(mut cp) = state_pump.csv_path.lock() {
+                                *cp = Some(PathBuf::from(csv));
+                            }
+                        }
+                        fill_grid(&grid, &state_pump);
+                        fill_vars(&vars_list, &info);
+                        say(&format!(
+                            "Switched to dataset {} ({} rows, {} variables).",
+                            id, info.n_rows, info.n_vars
+                        ));
+                        frame.set_status_text(
+                            &format!(
+                                "Active dataset {} (handle {}): {} rows, {} variables.",
+                                id, id, info.n_rows, info.n_vars
+                            ),
                             0,
                         );
                     }
