@@ -124,6 +124,31 @@ document.addEventListener('keydown', function(e) {
 /// Render result blocks as accessible HTML: real tables with captions and
 /// scoped headers (screen reader table navigation), notes as leveled
 /// paragraphs, the spoken summary first.
+/// Format a cell value per its column hint: fixed decimals for ".Nf",
+/// APA style for "p" (no leading zero, three decimals, "< .001" floor).
+fn format_cell(raw: &str, fmt: Option<&str>) -> String {
+    let Ok(value) = raw.parse::<f64>() else {
+        return raw.to_string();
+    };
+    match fmt {
+        Some(f) if f.starts_with('.') && f.ends_with('f') => {
+            if let Ok(prec) = f[1..f.len() - 1].parse::<usize>() {
+                format!("{:.*}", prec, value)
+            } else {
+                raw.to_string()
+            }
+        }
+        Some("p") => {
+            if value < 0.001 {
+                "< .001".to_string()
+            } else {
+                format!("{:.3}", value).trim_start_matches('0').to_string()
+            }
+        }
+        _ => raw.to_string(),
+    }
+}
+
 fn blocks_to_html(blocks: &[ResultBlock], summary: &str) -> String {
     let mut html = String::new();
     if !summary.is_empty() {
@@ -148,11 +173,13 @@ fn blocks_to_html(blocks: &[ResultBlock], summary: &str) -> String {
                 html.push_str("</tr>\n");
                 for row in rows {
                     html.push_str("<tr>");
-                    for cell in row {
-                        let text = match cell {
+                    for (i, cell) in row.iter().enumerate() {
+                        let raw = match cell {
                             serde_json::Value::String(s) => s.clone(),
                             other => other.to_string(),
                         };
+                        let fmt = columns.get(i).and_then(|c| c.fmt.as_deref());
+                        let text = format_cell(&raw, fmt);
                         html.push_str(&format!("<td>{}</td>", esc(&text)));
                     }
                     html.push_str("</tr>\n");
