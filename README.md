@@ -1,32 +1,35 @@
 # stataccess
 
-Accessible statistical analysis software, built so blind and sighted students can work through the same stats course in the same program. Early development builds exist: a native wxWidgets GUI over an R engine, with accessibility and syntax learning as core features rather than afterthoughts.
+Accessible statistical analysis software for blind and sighted students, built so we can work through the same stats course in the same program.
 
 ## Why?
 
-I'm a visually impaired computing science student. In my first stats course we were supposed to use R Commander, and its interface didn't work with a screen reader. So I fell back to raw R in the terminal, which works but is a different kind of exhausting: command-line output has no automatic reading, you end up reviewing objects one by one to figure out what you're even looking at, and tools like `BrailleR` that linearize output get overwhelming fast once a table has any actual structure to it.
+I'm a visually impaired computing science student. In my first stats course the prescribed tool was R Commander, and its interface doesn't work with a screen reader at all. So I fell back to raw R in the terminal, which works, but has a ceiling: command-line output has no automatic reading, I end up reviewing objects one by one to figure out what I'm even looking at, and `BrailleR`'s linearized output gets overwhelming the moment a table has any real structure. Reading a 6x4 ANOVA table as one uninterrupted speech stream is not reading it.
 
-Point-and-click statistics software solves the structure problem with dialogs, tables, and spatial layout, but every package in that category I've tried (R Commander, SPSS, PSPP) has serious screen reader gaps. So the plan is to build the thing I wish I had back then: a modern statistics application that treats accessibility as the core requirement instead of an afterthought, and bridges the two worlds instead of forcing a choice between them.
+Point-and-click statistics software solves the structure problem with dialogs, tables, and spatial layout, but every package in that category I've tried (R Commander, SPSS, PSPP) has serious screen reader gaps, each failing in its own instructive way. So I'm building the thing I wish I had back then: a desktop statistics application where accessibility is the core requirement, not an afterthought, and where the GUI and the command line are two doors into the same room instead of a choice between them.
 
-## What it will do
+## What it does today (v0.1 development)
 
-- A full GUI covering standard undergraduate and graduate workflows: data management, descriptive statistics, t-tests, ANOVA, regression, cross-tabs, and charts, with every control built to screen reader standards from the start.
-- A syntax mode alongside the GUI, so the same analysis can be run by opening a dialog or by typing a command, and the GUI can show you the exact code it runs. If you want to learn to code while you learn statistics, the app teaches both instead of hiding one behind the other.
-- First-class assistive tech support: properly labeled native widgets, logical focus order, real keyboard shortcuts with a cheat sheet, and spoken announcements only for things native controls can't announce on their own.
+- **Open data** from CSV, TSV, Excel (`.xlsx`/`.xls`), or SPSS (`.sav`) into an editable grid whose cells announce row and column headers under NVDA and JAWS.
+- **Analyses**: descriptives (optionally by group), frequencies, independent-samples t-test, correlation (Pearson/Spearman), chi-square with Cramér's V, one-way ANOVA with Levene and Shapiro-Wilk checks, and linear regression with multiple predictors.
+- **Data management**: sort, filter, compute variable, and recode, each generating the exact R code it runs.
+- **Results that read well**: every result is a real HTML table in an embedded browser pane (captions, header cells, full screen reader table navigation), preceded by a one-sentence spoken summary, with numbers formatted to course conventions.
+- **Syntax you can take with you**: every dialog shows the R code it generated, in a syntax editor you can edit and rerun. The code shown is byte-identical to the code that ran, because the R engine generates it and the interface never rewrites it.
+- **Keyboard first**: mnemonics everywhere, direct pane jumps (Ctrl+1 through Ctrl+4), a shortcut reference under F1, Enter to run and Escape to close in every dialog.
 
-The design docs live in `docs/`, starting with the [product requirements document](docs/PRD.md) and the [technical specification](docs/TECHNICAL_SPEC.md). The research behind them (existing tools, GUI frameworks, stats engines, screen reader integration) is in `docs/research/`.
+Under the hood it is a native wxWidgets interface (via the wxDragon Rust binding, statically linked into one small executable) talking to a persistent R process, with speech going through a live region rather than stealing focus. The analysis layer is verified against canonical textbook datasets in automated tests: the sleep-data t-test, ANOVA, and regression values you find in R's own documentation.
 
-## Current state (v0.1 development)
+## Status
 
-Implemented so far:
+v0.1 is feature-complete and in validation. What's deliberately not in yet, queued for the next phase: an interactive R console pane, multiple datasets per session, and user-feedback-driven iterations after first release. Design docs live in `docs/` (the [PRD](docs/PRD.md) and [technical spec](docs/TECHNICAL_SPEC.md)); the research behind them is in `docs/research/`.
 
-- Open CSV data files into an editable grid with row/column header announcements under NVDA and JAWS.
-- Analyses: independent-samples t-test, one-way ANOVA (with Levene and Shapiro-Wilk checks), Pearson and Spearman correlation, linear regression (multiple predictors), chi-square test of independence with Cramer's V.
-- Data management: sort, filter, and compute-variable, each generating the exact R code it runs.
-- Results as accessible HTML tables in an embedded web view, with a spoken summary of every result and the generated R code attached.
-- Syntax pane with the generated code for every result; the code shown is byte-identical to the code that runs.
+## Building
 
-The engine is a persistent R process speaking JSON to the GUI, verified against canonical textbook datasets (the sleep-data t-test, ANOVA, and regression values) in automated golden-file tests. Windows first; macOS and Linux follow the Windows release. Setup requires R (4.6+) and the WebView2 runtime (present on current Windows); the app detects both.
+Windows first (macOS and Linux are scoped, not yet validated). You need Rust (MSVC toolchain), CMake and Ninja, and R 4.6+ with the `jsonlite` package; the app finds R through the `STA_RSCRIPT` environment variable, the registry, or your PATH.
+
+```bash
+cargo build --release
+```
 
 ## License
 
