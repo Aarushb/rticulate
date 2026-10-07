@@ -549,8 +549,7 @@ fn main() {
                     });
                 }
 
-                let ok = Button::builder(&dialog).with_label("Run descriptives").build();
-                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Run descriptives");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let vars_c = vars.clone();
@@ -657,8 +656,7 @@ fn main() {
                     });
                 }
 
-                let ok = Button::builder(&dialog).with_label("Run frequencies").build();
-                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Run frequencies");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let vars_c = vars.clone();
@@ -1220,8 +1218,7 @@ fn main() {
 2 = \"treatment\"
 ");
 
-                let ok = Button::builder(&dialog).with_label("Recode").build();
-                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Recode");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let var_c = var.clone();
@@ -1438,6 +1435,17 @@ fn main() {
         // The timer must outlive this setup closure or its Drop stops the
         // event pump; the app process lifetime is the timer lifetime.
         std::mem::forget(timer);
+
+        // Test/automation hook: STA_OPEN=<path> loads a file at startup,
+        // so scripted drives never have to automate the file dialog.
+        if let Ok(path) = std::env::var("STA_OPEN") {
+            if !path.is_empty() {
+                if let Ok(mut cp) = state.csv_path.lock() {
+                    *cp = Some(PathBuf::from(&path));
+                }
+                state.host.send(Cmd::LoadData(PathBuf::from(path)));
+            }
+        }
 
         frame.show(true);
         frame.centre();
