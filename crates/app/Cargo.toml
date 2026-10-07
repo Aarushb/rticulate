@@ -10,3 +10,7 @@ csv = { workspace = true }
 serde_json = { workspace = true }
 live-region = { workspace = true }
 wxdragon = { workspace = true }
+
+[build-dependencies]
+winresource = "0.1"
+embed-manifest = "1"
