@@ -42,3 +42,6 @@ tools/
 
 # wxWidgets app-generated settings directory
 Settings/
+
+# Worker mirror files from ad-hoc runs
+*.import.csv
