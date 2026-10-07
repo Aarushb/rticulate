@@ -391,8 +391,10 @@ fn main() {
         frame.on_menu(move |event| match event.get_id() {
             ID_OPEN => {
                 let dialog = FileDialog::builder(&frame)
-                    .with_message("Open a CSV data file")
-                    .with_wildcard("CSV files (*.csv;*.tsv)|*.csv;*.tsv")
+                    .with_message("Open a data file")
+                    .with_wildcard(
+                        "Data files (*.csv;*.tsv;*.xlsx;*.xls;*.sav)|*.csv;*.tsv;*.xlsx;*.xls;*.sav",
+                    )
                     .build();
                 if dialog.show_modal() == 5100 && dialog.get_path().is_some() {
                     let path = dialog.get_path().unwrap();
@@ -1290,7 +1292,7 @@ fn main() {
                     .build();
                 text.set_value(
                     "stataccess keyboard shortcuts\n\n\
-                     Ctrl+O  Open a CSV data file\n\
+                     Ctrl+O  Open a data file (CSV, Excel, SPSS)\n\
                      Ctrl+T  Independent samples t-test dialog\n\
                      Ctrl+R  Jump to results (output pane)\n\
                      Ctrl+Tab  Next page (Data / Variables)\n\
@@ -1335,12 +1337,12 @@ fn main() {
                 match ev {
                     UiEvent::WorkerReady(info) => {
                         let msg = format!(
-                            "stataccess engine ready, R {}. Open a CSV to begin.",
+                            "stataccess engine ready, R {}. Open a data file to begin.",
                             info.r
                         );
                         say(&msg);
                         frame.set_status_text(
-                            &format!("Engine ready: R {} — open a CSV to begin.", info.r),
+                            &format!("Engine ready: R {} — open a data file to begin.", info.r),
                             0,
                         );
                     }
