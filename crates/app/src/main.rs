@@ -1361,6 +1361,14 @@ fn main() {
                         if let Ok(mut slot) = state_pump.dataset.lock() {
                             *slot = Some(info.clone());
                         }
+                        // Excel/SPSS sources load through a CSV mirror the
+                        // worker writes; the grid reads the mirror, not the
+                        // binary original.
+                        if let Some(csv) = &info.session_csv {
+                            if let Ok(mut cp) = state_pump.csv_path.lock() {
+                                *cp = Some(PathBuf::from(csv));
+                            }
+                        }
                         fill_grid(&grid, &state_pump);
                         fill_vars(&vars_list, &info);
                         // Opening a file is a deliberate act: the user's
@@ -1462,7 +1470,10 @@ fn fill_grid(grid: &Grid, state: &AppState) {
     };
     let file = match std::fs::File::open(&path) {
         Ok(f) => f,
-        Err(_) => return,
+        Err(e) => {
+            eprintln!("grid read failed for {}: {e}", path.display());
+            return;
+        }
     };
     let mut reader = csv::ReaderBuilder::new()
         .has_headers(true)
@@ -1471,7 +1482,13 @@ fn fill_grid(grid: &Grid, state: &AppState) {
 
     let headers: Vec<String> = match reader.headers() {
         Ok(h) => h.iter().map(|s| s.to_string()).collect(),
-        Err(_) => return,
+        Err(e) => {
+            // A binary file parsed as CSV lands here; the status bar plus
+            // stderr tell the user and the developer instead of silently
+            // keeping stale grid contents.
+            eprintln!("grid read failed for {}: {e}", path.display());
+            return;
+        }
     };
     let mut rows: Vec<Vec<String>> = Vec::new();
     for record in reader.records().flatten() {
