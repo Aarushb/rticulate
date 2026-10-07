@@ -121,13 +121,19 @@ handle_eval <- function(id, req) {
   } else {
     new.env(parent = globalenv())
   }
+  # Console semantics: errors are part of the conversation, not a
+  # protocol failure. An R error returns as status done with the error
+  # text in the output stream, prefixed "Error:" like the R prompt.
   output <- paste(capture.output(
-    result <- withCallingHandlers(
-      eval(parse(text = code), envir = env),
-      warning = function(w) { invokeRestart("muffleWarning") })
+    result <- tryCatch(
+      withCallingHandlers(
+        eval(parse(text = code), envir = env),
+        warning = function(w) { invokeRestart("muffleWarning") }),
+      error = function(e) paste0("Error: ", conditionMessage(e)))
   ), collapse = "\n")
-  # Console semantics: a top-level value prints, like the R prompt would.
-  if (!is.null(result) && !identical(result, invisible(NULL))) {
+  if (is.character(result) && startsWith(result, "Error: ")) {
+    output <- if (nzchar(output)) paste(output, result, sep = "\n") else result
+  } else if (!is.null(result) && !identical(result, invisible(NULL))) {
     printed <- paste(capture.output(print(result)), collapse = "\n")
     output <- if (nzchar(output)) paste(output, printed, sep = "\n") else printed
   }
