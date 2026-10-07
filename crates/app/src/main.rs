@@ -39,6 +39,8 @@ const ID_DESCRIPTIVES: i32 = 3018;
 const ID_FREQUENCIES: i32 = 3019;
 const ID_RECODE: i32 = 3020;
 const ID_SWITCH_DATASET: i32 = 3021;
+const ID_DS_PREV: i32 = 3022;
+const ID_DS_NEXT: i32 = 3023;
 const ID_JUMP_RESULTS: i32 = 3005;
 
 struct AppState {
@@ -413,6 +415,16 @@ fn main() {
             )
             .append_separator()
             .append_item(
+                ID_DS_PREV,
+                "Previous dataset	Ctrl+Shift+Left",
+                "Make the previous loaded dataset active",
+            )
+            .append_item(
+                ID_DS_NEXT,
+                "Next dataset	Ctrl+Shift+Right",
+                "Make the next loaded dataset active",
+            )
+            .append_item(
                 ID_SWITCH_DATASET,
                 "&Switch active dataset...",
                 "Choose which loaded dataset analyses run on",
@@ -465,6 +477,7 @@ fn main() {
             .append(help_menu, "&Help")
             .build();
         frame.set_menu_bar(menu_bar);
+
 
         let state_open = Arc::clone(&state);
         frame.on_menu(move |event| match event.get_id() {
@@ -1347,6 +1360,34 @@ fn main() {
                 dialog.set_sizer(s, true);
                 dialog.show_modal();
             }
+            ID_DS_PREV | ID_DS_NEXT => {
+                let count = state_open
+                    .datasets
+                    .lock()
+                    .ok()
+                    .map(|l| l.len())
+                    .unwrap_or(0);
+                if count < 2 {
+                    frame.set_status_text(
+                        "Only one dataset is loaded; open another to switch.",
+                        0,
+                    );
+                    return;
+                }
+                let current = state_open
+                    .active_dataset
+                    .lock()
+                    .ok()
+                    .map(|a| *a)
+                    .unwrap_or(0);
+                let next = match event.get_id() {
+                    id if id == ID_DS_PREV => {
+                        (current + count - 1) % count
+                    }
+                    _ => (current + 1) % count,
+                };
+                state_open.host.send(Cmd::SwitchDataset { index: next });
+            }
             ID_SWITCH_DATASET => {
                 let list_snapshot = state_open
                     .datasets
@@ -1444,6 +1485,7 @@ fn main() {
                      Ctrl+3  Results (output pane)\n\
                      Ctrl+4  Syntax editor\n\
                      Escape  Leave the current editor pane, back to the grid\n\
+                     Ctrl+Shift+Left/Right  Previous/next dataset\n\
                      F1  This reference\n",
                 );
                 s.add(&text, 1, SizerFlag::Expand | SizerFlag::All, 8);
