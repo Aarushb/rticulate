@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use engine::protocol::{DatasetInfo, ResultBlock};
 use live_region::announce;
-use wxdragon::event::{TextEvents, WebViewEvents};
+use wxdragon::event::WebViewEvents;
 use wxdragon::prelude::*;
 use wxdragon::widgets::list_ctrl::{ListColumnFormat, ListCtrlStyle};
 use wxdragon::widgets::{CheckListBox, ListCtrl, WebView, WebViewBackend};
@@ -39,8 +39,6 @@ const ID_DESCRIPTIVES: i32 = 3018;
 const ID_FREQUENCIES: i32 = 3019;
 const ID_RECODE: i32 = 3020;
 const ID_SWITCH_DATASET: i32 = 3021;
-const ID_DS_PREV: i32 = 3022;
-const ID_DS_NEXT: i32 = 3023;
 const ID_JUMP_RESULTS: i32 = 3005;
 
 struct AppState {
@@ -414,16 +412,6 @@ fn main() {
                 "Replace specific values of a variable",
             )
             .append_separator()
-            .append_item(
-                ID_DS_PREV,
-                "Previous dataset	Ctrl+Shift+Left",
-                "Make the previous loaded dataset active",
-            )
-            .append_item(
-                ID_DS_NEXT,
-                "Next dataset	Ctrl+Shift+Right",
-                "Make the next loaded dataset active",
-            )
             .append_item(
                 ID_SWITCH_DATASET,
                 "&Switch active dataset...",
@@ -962,7 +950,6 @@ fn main() {
                     .build();
                 let predictors = ListBox::builder(&dialog).build();
 
-                let pred_c = predictors.clone();
                 let avail_c = available.clone();
                 add.on_click(move |_| {
                     if let Some(sel) = avail_c.get_string_selection() {
@@ -1360,34 +1347,6 @@ fn main() {
                 dialog.set_sizer(s, true);
                 dialog.show_modal();
             }
-            ID_DS_PREV | ID_DS_NEXT => {
-                let count = state_open
-                    .datasets
-                    .lock()
-                    .ok()
-                    .map(|l| l.len())
-                    .unwrap_or(0);
-                if count < 2 {
-                    frame.set_status_text(
-                        "Only one dataset is loaded; open another to switch.",
-                        0,
-                    );
-                    return;
-                }
-                let current = state_open
-                    .active_dataset
-                    .lock()
-                    .ok()
-                    .map(|a| *a)
-                    .unwrap_or(0);
-                let next = match event.get_id() {
-                    id if id == ID_DS_PREV => {
-                        (current + count - 1) % count
-                    }
-                    _ => (current + 1) % count,
-                };
-                state_open.host.send(Cmd::SwitchDataset { index: next });
-            }
             ID_SWITCH_DATASET => {
                 let list_snapshot = state_open
                     .datasets
@@ -1485,7 +1444,6 @@ fn main() {
                      Ctrl+3  Results (output pane)\n\
                      Ctrl+4  Syntax editor\n\
                      Escape  Leave the current editor pane, back to the grid\n\
-                     Ctrl+Shift+Left/Right  Previous/next dataset\n\
                      F1  This reference\n",
                 );
                 s.add(&text, 1, SizerFlag::Expand | SizerFlag::All, 8);
@@ -1551,7 +1509,13 @@ fn main() {
                             let id = handle.parse::<u64>().unwrap_or(list.len() as u64 + 1);
                             let pos = match list.iter().position(|(i, _)| *i == id) {
                                 Some(pos) => pos,
-                                None => list.len() - 1,
+                                None => {
+                                    // New dataset: register it. The push
+                                    // must happen before the index read or
+                                    // an empty list underflows here.
+                                    list.push((id, info.clone()));
+                                    list.len() - 1
+                                }
                             };
                             *state_pump.active_dataset.lock().unwrap() = pos;
                         }
