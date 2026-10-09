@@ -1410,9 +1410,12 @@ fn main() {
                 let choices = ListBox::builder(&dialog).build();
                 let mut index_map: Vec<u64> = Vec::new();
                 for (i, (id, info)) in list_snapshot.iter().enumerate() {
+                    let name = info.file_name.clone().unwrap_or_else(|| {
+                        format!("dataset {}", id)
+                    });
                     choices.append(&format!(
-                        "{}: dataset {} ({} rows, {} variables){}",
-                        i + 1, id, info.n_rows, info.n_vars,
+                        "{} ({} rows, {} variables){}",
+                        name, info.n_rows, info.n_vars,
                         if i == active { "  [active]" } else { "" }
                     ));
                     index_map.push(*id);
@@ -1530,12 +1533,16 @@ fn main() {
                         frame.set_status_text(&msg, 0);
                     }
                     UiEvent::DatasetLoaded(info) => {
+                        let name = info.file_name.clone().unwrap_or_else(|| {
+                            format!("dataset {}", info.handle.clone().unwrap_or_default())
+                        });
                         say(&format!(
-                            "Data loaded: {} rows, {} variables.",
-                            info.n_rows, info.n_vars
+                            "Loaded {}: {} rows, {} variables.",
+                            name, info.n_rows, info.n_vars
                         ));
                         frame.set_status_text(
-                            &format!("Loaded {} rows, {} variables.", info.n_rows, info.n_vars),
+                            &format!("Loaded {}: {} rows, {} variables.",
+                                     name, info.n_rows, info.n_vars),
                             0,
                         );
                         {
@@ -1636,15 +1643,16 @@ fn main() {
                         }
                         fill_grid(&grid, &state_pump);
                         fill_vars(&vars_list, &info);
+                        let name = info.file_name.clone().unwrap_or_else(|| {
+                            format!("dataset {}", id)
+                        });
                         say(&format!(
-                            "Switched to dataset {} ({} rows, {} variables).",
-                            id, info.n_rows, info.n_vars
+                            "Switched to {}: {} rows, {} variables.",
+                            name, info.n_rows, info.n_vars
                         ));
                         frame.set_status_text(
-                            &format!(
-                                "Active dataset {} (handle {}): {} rows, {} variables.",
-                                id, id, info.n_rows, info.n_vars
-                            ),
+                            &format!("Active: {} ({} rows, {} variables).",
+                                     name, info.n_rows, info.n_vars),
                             0,
                         );
                     }
