@@ -79,11 +79,29 @@ handle_load_data <- function(id, req) {
     return(.werr(id, "E_READ_FAILED", conditionMessage(df)))
   }
 
-  # Excel/SPSS sources are mirrored to a CSV session file: the GUI reads
-  # that file for its grid, and transforms write back to it, so the file
-  # remains the single shared truth regardless of source format.
+  # Every dataset reports its grid-source path: for CSV/TSV the original
+  # file, for Excel/SPSS a CSV mirror the worker writes. The GUI reads this
+  # file for its grid and transforms write back to it, so it stays the
+  # single shared truth regardless of source format. Always present, so
+  # dataset switches can retarget the grid correctly.
   session_csv <- path
-  if (ext != "csv") {
+  if (ext == "tsv") {
+    df <- utils::read.delim(path, stringsAsFactors = FALSE,
+                            check.names = FALSE)
+  } else if (ext == "sav") {
+    if (!requireNamespace("haven", quietly = TRUE)) {
+      stop("The haven package is required for SPSS files.", call. = FALSE)
+    }
+    df <- as.data.frame(haven::read_sav(path))
+  } else if (ext %in% c("xlsx", "xls")) {
+    if (!requireNamespace("readxl", quietly = TRUE)) {
+      stop("The readxl package is required for Excel files.", call. = FALSE)
+    }
+    df <- as.data.frame(readxl::read_excel(path))
+  } else {
+    df <- utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE)
+  }
+  if (ext != "csv" && ext != "tsv") {
     session_csv <- paste0(tools::file_path_sans_ext(path), ".import.csv")
     utils::write.csv(df, session_csv, row.names = FALSE, na = "")
     df <- utils::read.csv(session_csv, stringsAsFactors = FALSE,
@@ -104,7 +122,7 @@ handle_load_data <- function(id, req) {
   .wout(list(id = id, status = "dataset", dataset = list(
     n_rows = nrow(df), n_vars = ncol(df), variables = vars,
     handle = handle,
-    session_csv = if (ext != "csv") session_csv else NULL)))
+    session_csv = session_csv)))
 }
 
 # --- user eval -------------------------------------------------------------
