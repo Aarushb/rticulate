@@ -38,6 +38,8 @@ const ID_REGRESSION: i32 = 3013;
 const ID_DESCRIPTIVES: i32 = 3018;
 const ID_FREQUENCIES: i32 = 3019;
 const ID_RECODE: i32 = 3020;
+const ID_DS_PREV: i32 = 3022;
+const ID_DS_NEXT: i32 = 3023;
 const ID_SWITCH_DATASET: i32 = 3021;
 const ID_JUMP_RESULTS: i32 = 3005;
 
@@ -412,6 +414,16 @@ fn main() {
                 "Replace specific values of a variable",
             )
             .append_separator()
+            .append_item(
+                ID_DS_PREV,
+                "Previous dataset	Ctrl+PgUp",
+                "Make the previous loaded dataset active",
+            )
+            .append_item(
+                ID_DS_NEXT,
+                "Next dataset	Ctrl+PgDn",
+                "Make the next loaded dataset active",
+            )
             .append_item(
                 ID_SWITCH_DATASET,
                 "&Switch active dataset...",
@@ -1347,6 +1359,33 @@ fn main() {
                 dialog.set_sizer(s, true);
                 dialog.show_modal();
             }
+            ID_DS_PREV | ID_DS_NEXT => {
+                let count = state_open
+                    .datasets
+                    .lock()
+                    .ok()
+                    .map(|l| l.len())
+                    .unwrap_or(0);
+                if count < 2 {
+                    frame.set_status_text(
+                        "Only one dataset is loaded; open another to switch.",
+                        0,
+                    );
+                    return;
+                }
+                let current = state_open
+                    .active_dataset
+                    .lock()
+                    .ok()
+                    .map(|a| *a)
+                    .unwrap_or(0);
+                let next = if event.get_id() == ID_DS_PREV {
+                    (current + count - 1) % count
+                } else {
+                    (current + 1) % count
+                };
+                state_open.host.send(Cmd::SwitchDataset { index: next });
+            }
             ID_SWITCH_DATASET => {
                 let list_snapshot = state_open
                     .datasets
@@ -1444,6 +1483,8 @@ fn main() {
                      Ctrl+3  Results (output pane)\n\
                      Ctrl+4  Syntax editor\n\
                      Escape  Leave the current editor pane, back to the grid\n\
+                     Ctrl+PgUp  Previous dataset\n\
+                     Ctrl+PgDn  Next dataset\n\
                      F1  This reference\n",
                 );
                 s.add(&text, 1, SizerFlag::Expand | SizerFlag::All, 8);
@@ -1633,12 +1674,14 @@ fn main() {
         // event pump; the app process lifetime is the timer lifetime.
         std::mem::forget(timer);
 
-        // Test/automation hook: STA_OPEN=<path> loads a file at startup,
-        // so scripted drives never have to automate the file dialog.
-        if let Ok(path) = std::env::var("STA_OPEN") {
-            if !path.is_empty() {
-                if let Ok(mut cp) = state.csv_path.lock() {
-                    *cp = Some(PathBuf::from(&path));
+        // Test/automation hook: STA_OPEN=<path>[|<path>...] loads files at
+        // startup, so scripted drives never have to automate the file
+        // dialog. The last file becomes the active dataset.
+        if let Ok(spec) = std::env::var("STA_OPEN") {
+            for path in spec.split('|') {
+                let path = path.trim();
+                if path.is_empty() {
+                    continue;
                 }
                 state.host.send(Cmd::LoadData(PathBuf::from(path)));
             }
