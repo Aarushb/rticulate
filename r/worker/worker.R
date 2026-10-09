@@ -122,6 +122,7 @@ handle_load_data <- function(id, req) {
   .wout(list(id = id, status = "dataset", dataset = list(
     n_rows = nrow(df), n_vars = ncol(df), variables = vars,
     handle = handle,
+    file_name = basename(path),
     session_csv = session_csv)))
 }
 

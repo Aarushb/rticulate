@@ -113,6 +113,9 @@ pub struct DatasetInfo {
     /// file; the GUI reads its grid from that mirror.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_csv: Option<String>,
+    /// Source file base name, for status and switch announcements.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
