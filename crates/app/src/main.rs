@@ -416,13 +416,13 @@ fn main() {
             .append_separator()
             .append_item(
                 ID_DS_PREV,
-                "Previous dataset	Ctrl+PgUp",
-                "Make the previous loaded dataset active",
+                "Activate dataset &1	Ctrl+Shift+1",
+                "Make the first loaded dataset active",
             )
             .append_item(
                 ID_DS_NEXT,
-                "Next dataset	Ctrl+PgDn",
-                "Make the next loaded dataset active",
+                "Activate dataset &2	Ctrl+Shift+2",
+                "Make the second loaded dataset active",
             )
             .append_item(
                 ID_SWITCH_DATASET,
@@ -1360,31 +1360,27 @@ fn main() {
                 dialog.show_modal();
             }
             ID_DS_PREV | ID_DS_NEXT => {
+                // Direct jumps: Ctrl+Shift+1 -> first loaded dataset,
+                // Ctrl+Shift+2 -> second. Announce when the target does
+                // not exist instead of silently doing nothing.
+                let target_index = if event.get_id() == ID_DS_PREV { 0 } else { 1 };
                 let count = state_open
                     .datasets
                     .lock()
                     .ok()
                     .map(|l| l.len())
                     .unwrap_or(0);
-                if count < 2 {
+                if target_index >= count {
                     frame.set_status_text(
-                        "Only one dataset is loaded; open another to switch.",
+                        &format!(
+                            "No dataset {} is loaded ({} loaded).",
+                            target_index + 1, count
+                        ),
                         0,
                     );
                     return;
                 }
-                let current = state_open
-                    .active_dataset
-                    .lock()
-                    .ok()
-                    .map(|a| *a)
-                    .unwrap_or(0);
-                let next = if event.get_id() == ID_DS_PREV {
-                    (current + count - 1) % count
-                } else {
-                    (current + 1) % count
-                };
-                state_open.host.send(Cmd::SwitchDataset { index: next });
+                state_open.host.send(Cmd::SwitchDataset { index: target_index });
             }
             ID_SWITCH_DATASET => {
                 let list_snapshot = state_open
@@ -1563,6 +1559,9 @@ fn main() {
                         // Excel/SPSS sources load through a CSV mirror the
                         // worker writes; the grid reads the mirror, not the
                         // binary original.
+                        // The worker always reports the dataset's grid
+                        // source path; fall back to the previous one only
+                        // if it somehow didn't.
                         if let Some(csv) = &info.session_csv {
                             if let Ok(mut cp) = state_pump.csv_path.lock() {
                                 *cp = Some(PathBuf::from(csv));
@@ -1627,6 +1626,9 @@ fn main() {
                         if let Ok(mut slot) = state_pump.dataset.lock() {
                             *slot = Some(info.clone());
                         }
+                        // The worker always reports the dataset's grid
+                        // source path; fall back to the previous one only
+                        // if it somehow didn't.
                         if let Some(csv) = &info.session_csv {
                             if let Ok(mut cp) = state_pump.csv_path.lock() {
                                 *cp = Some(PathBuf::from(csv));
