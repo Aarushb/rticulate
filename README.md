@@ -1,5 +1,15 @@
 # stataccess
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Rust: 2021 Edition](https://img.shields.io/badge/Rust-2021-orange.svg?logo=rust&logoColor=white)](Cargo.toml)
+[![UI: wxWidgets & wxDragon](https://img.shields.io/badge/UI-wxWidgets%20%2F%20wxDragon-brightgreen.svg)](crates/app/Cargo.toml)
+[![Backend: R 4.6+](https://img.shields.io/badge/Engine-R%204.6%2B-blue.svg?logo=r&logoColor=white)](crates/engine)
+[![Accessibility: UIA & Live Region](https://img.shields.io/badge/A11y-UIA%20%26%20Live%20Region-purple.svg)](crates/app/src/main.rs)
+
+<p align="center">
+  <img src="docs/images/screenshot_main.png" alt="stataccess desktop main window showing accessible data grid, results pane with HTML tables, and R syntax editor" width="760">
+</p>
+
 Accessible statistical analysis software for blind and sighted students, built so we can work through the same stats course in the same program.
 
 ## Why?
@@ -19,6 +29,38 @@ Point-and-click statistics software solves the structure problem with dialogs, t
 
 Under the hood it is a native wxWidgets interface (via the wxDragon Rust binding, statically linked into a single ~10 MB executable with no runtime dependencies beyond R itself) talking to a persistent R process, with speech going through a live region rather than stealing focus. The analysis layer is verified against canonical textbook datasets in automated tests: the sleep-data t-test, ANOVA, and regression values you find in R's own documentation.
 
+## Architecture
+
+```mermaid
+flowchart TD
+    subgraph UI [stataccess wxShell - Rust & wxDragon]
+        DataGrid[Accessible Data Grid<br/>wx.ListCtrl & UIA Cells]
+        Menus[Statistical Menus & Dialogs<br/>Descriptives, t-test, ANOVA]
+        ResultsPane[Accessible Results Pane<br/>Embedded HTML WebView]
+        SyntaxEditor[R Syntax Editor<br/>wx.StyledTextCtrl]
+    end
+
+    subgraph Host [Worker Host & IPC]
+        Pump[Timer Pump & Event Loop]
+        LiveRegion[live-region Crate<br/>Non-Intrusive Speech Dispatch]
+    end
+
+    subgraph Engine [Statistical Engine - crates/engine]
+        WorkerHost[Background Worker Host]
+        REngine[Persistent R Process<br/>jsonlite & R Runtime]
+    end
+
+    DataGrid --> Pump
+    Menus --> Pump
+    Pump --> WorkerHost
+    WorkerHost <--> REngine
+    WorkerHost -->|Formatted HTML Tables| ResultsPane
+    WorkerHost -->|Exact R Syntax| SyntaxEditor
+    WorkerHost -->|Spoken Output Summaries| LiveRegion
+```
+
+stataccess couples a high-speed native wxWidgets frontend with a background worker thread executing R commands, streaming structured HTML tables and live speech feedback into the UI without GUI freezing.
+
 ## Status
 
 v0.1 is feature-complete and in validation. What's deliberately not in yet, queued for the next phase: an interactive R console pane, multiple datasets per session, and user-feedback-driven iterations after first release. Design docs live in `docs/` (the [PRD](docs/PRD.md) and [technical spec](docs/TECHNICAL_SPEC.md)); the research behind them is in `docs/research/`.
@@ -35,7 +77,7 @@ cargo build --release
 
 Issues, feedback, and contributions are warmly welcome. If you are a screen reader user, student, or educator working through statistics coursework and encounter rough edges, please file an issue with the dataset format or analysis type.
 
-If stataccess makes working with data and statistics more accessible for you or your students, consider leaving a star on GitHub — it helps more students, educators, and blind researchers discover the project.
+If stataccess makes working with data and statistics more accessible for you or your students, consider leaving a star on GitHub. It helps more students, educators, and blind researchers discover the project.
 
 ## License
 
