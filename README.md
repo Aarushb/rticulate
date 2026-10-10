@@ -31,6 +31,12 @@ Windows first (macOS and Linux are scoped, not yet validated). You need Rust (MS
 cargo build --release
 ```
 
+## Feedback & Contributing
+
+Issues, feedback, and contributions are warmly welcome. If you are a screen reader user, student, or educator working through statistics coursework and encounter rough edges, please file an issue with the dataset format or analysis type.
+
+If stataccess makes working with data and statistics more accessible for you or your students, consider leaving a star on GitHub — it helps more students, educators, and blind researchers discover the project.
+
 ## License
 
 [MIT](LICENSE)
