@@ -161,9 +161,20 @@ fn format_cell(raw: &str, fmt: Option<&str>) -> String {
     }
 }
 
-fn blocks_to_html(blocks: &[ResultBlock], summary: &str) -> String {
+fn blocks_to_html(
+    blocks: &[ResultBlock],
+    summary: &str,
+    heading: Option<&str>,
+) -> String {
     let mut html = String::new();
-    if !summary.is_empty() {
+    // One h2 per result: NVDA's H key jumps result to result, and the
+    // heading text is the analysis summary sentence.
+    if let Some(h) = heading {
+        html.push_str(&format!(
+            "<h2 class=\"summary\" tabindex=\"-1\">{}</h2>\n",
+            esc(h)
+        ));
+    } else if !summary.is_empty() {
         html.push_str(&format!(
             "<p class=\"summary\" tabindex=\"-1\">{}</p>\n",
             esc(summary)
@@ -1644,7 +1655,8 @@ fn main() {
                             "{summary} Results ready in Output. Control R to review."
                         ));
                         if let Some(ref wv) = webview {
-                            let html = blocks_to_html(&blocks, &summary);
+                            let html =
+                                blocks_to_html(&blocks, &summary, Some(&summary));
                             let js = format!(
                                 "document.getElementById('results').insertAdjacentHTML('beforeend', {});",
                                 serde_json::to_string(&html).unwrap_or_default()
