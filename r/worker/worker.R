@@ -686,6 +686,10 @@ handle_eval <- function(id, req) {
           "Both variables must be columns of the dataset."))
     }
     correct <- !identical(req$params$correct, FALSE)
+    if (identical(row, col)) {
+      return(.werr(id, "E_SAME_VARIABLE",
+          "Row and column are the same variable; choose two different categorical variables for a test of independence."))
+    }
     call <- as.call(list(
       as.name("chisq.test"),
       as.call(list(
