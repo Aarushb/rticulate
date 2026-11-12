@@ -187,6 +187,7 @@ fn blocks_to_html(blocks: &[ResultBlock], summary: &str) -> String {
                     for (i, cell) in row.iter().enumerate() {
                         let raw = match cell {
                             serde_json::Value::String(s) => s.clone(),
+                            serde_json::Value::Null => String::new(),
                             other => other.to_string(),
                         };
                         let fmt = columns.get(i).and_then(|c| c.fmt.as_deref());
