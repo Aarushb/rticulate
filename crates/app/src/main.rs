@@ -274,20 +274,28 @@ fn main() {
 
         // --- Console page: type R, see the result in the same view ------
         let console_page = Panel::builder(&notebook).build();
+        let out_label = StaticText::builder(&console_page)
+            .with_label("Console output:")
+            .build();
         let console_out = TextCtrl::builder(&console_page)
             .with_style(
                 TextCtrlStyle::MultiLine | TextCtrlStyle::ReadOnly,
             )
             .build();
-        let console_in_label = StaticText::builder(&console_page)
-            .with_label("R console (Enter runs, code sees the dataset as df):")
+        let df_hint = StaticText::builder(&console_page)
+            .with_label("df = (no dataset loaded)")
+            .build();
+        let in_label = StaticText::builder(&console_page)
+            .with_label("Console input (Enter runs):")
             .build();
         let console_in = TextCtrl::builder(&console_page)
             .with_style(TextCtrlStyle::ProcessEnter)
             .build();
         let console_sizer = BoxSizer::builder(Orientation::Vertical).build();
+        console_sizer.add(&out_label, 0, SizerFlag::All, 4);
         console_sizer.add(&console_out, 1, SizerFlag::Expand | SizerFlag::All, 0);
-        console_sizer.add(&console_in_label, 0, SizerFlag::All, 4);
+        console_sizer.add(&df_hint, 0, SizerFlag::All, 4);
+        console_sizer.add(&in_label, 0, SizerFlag::All, 4);
         console_sizer.add(&console_in, 0, SizerFlag::Expand | SizerFlag::All, 4);
         console_page.set_sizer(console_sizer, true);
         notebook.add_page(&console_page, "Console", false, None);
@@ -1537,6 +1545,7 @@ fn main() {
                         let name = info.file_name.clone().unwrap_or_else(|| {
                             format!("dataset {}", info.handle.clone().unwrap_or_default())
                         });
+                        df_hint.set_label(&format!("df = {}", name));
                         say(&format!(
                             "Loaded {}: {} rows, {} variables.",
                             name, info.n_rows, info.n_vars
@@ -1631,6 +1640,10 @@ fn main() {
                         );
                     }
                     UiEvent::DatasetSwitched { id, info } => {
+                        let name = info.file_name.clone().unwrap_or_else(|| {
+                            format!("dataset {}", id)
+                        });
+                        df_hint.set_label(&format!("df = {}", name));
                         if let Ok(mut slot) = state_pump.dataset.lock() {
                             *slot = Some(info.clone());
                         }
