@@ -40,6 +40,7 @@ const ID_FREQUENCIES: i32 = 3019;
 const ID_RECODE: i32 = 3020;
 const ID_DS_PREV: i32 = 3022;
 const ID_DS_NEXT: i32 = 3023;
+const ID_CONTEXT_HELP: i32 = 3024;
 const ID_SWITCH_DATASET: i32 = 3021;
 const ID_JUMP_RESULTS: i32 = 3005;
 
@@ -464,6 +465,11 @@ fn main() {
                 ID_NEXT_PAGE,
                 "Next &page\tCtrl+Tab",
                 "Switch between the Data and Variables views",
+            )
+            .append_item(
+                ID_CONTEXT_HELP,
+                "Where am I? (context &help)\tShift+F1",
+                "A short tip for the pane you are currently in",
             )
             .append_item(
                 ID_JUMP_RESULTS,
@@ -1461,6 +1467,32 @@ fn main() {
                 dialog.set_sizer(s, true);
                 dialog.show_modal();
             }
+            ID_CONTEXT_HELP => {
+                // Pane-specific tips: only what the app does differently
+                // from a standard editor, per the context-help design.
+                let tip = match notebook.selection() {
+                    0 => String::from(
+                        "Data grid. Arrow keys move between cells; typing edits the focused cell and Enter confirms. Open data with Ctrl+O. Every analysis in the Statistics menu runs on the dataset shown here.",
+                    ),
+                    1 => String::from(
+                        "Variables view. Lists each column of the active dataset with its type and missing count.",
+                    ),
+                    2 => String::from(
+                        "Results pane. Newest analysis results, readable as tables with captions. Ctrl+R jumps here after any run.",
+                    ),
+                    _ => String::from(
+                        "Syntax editor. The generated R code for the current result appears here; edit it and press Enter on a line to run. Escape returns to the grid.",
+                    ),
+                };
+                // The pump's `say` helper lives in the timer closure; here
+                // we announce through the announcer directly.
+                if let Ok(slot) = state_open.announcer.lock() {
+                    if let Some(a) = slot.as_ref() {
+                        announce(a.clone(), &tip);
+                    }
+                }
+                frame.set_status_text(&tip, 0);
+            }
             ID_JUMP_RESULTS => {
                 if let Some(ref wv) = webview {
                     wv.set_focus();
@@ -1491,8 +1523,10 @@ fn main() {
                      Ctrl+3  Results (output pane)\n\
                      Ctrl+4  Syntax editor\n\
                      Escape  Leave the current editor pane, back to the grid\n\
-                     Ctrl+PgUp  Previous dataset\n\
-                     Ctrl+PgDn  Next dataset\n\
+                     Ctrl+Shift+1/2  Activate dataset 1 or 2
+\
+                     Shift+F1  Context help for the current pane
+\
                      F1  This reference\n",
                 );
                 s.add(&text, 1, SizerFlag::Expand | SizerFlag::All, 8);
