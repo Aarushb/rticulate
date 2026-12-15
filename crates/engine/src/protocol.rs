@@ -38,7 +38,14 @@ pub enum Request {
         params: Value,
     },
     #[serde(rename = "eval")]
-    Eval { code: String },
+    Eval {
+        code: String,
+        /// Dataset handle to bind as `df` for this eval. `None` lets the
+        /// worker fall back to its most recently loaded dataset, which is
+        /// what scripted use (and the golden harness) has always relied on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dataset: Option<DatasetId>,
+    },
     #[serde(rename = "cancel")]
     Cancel { target: RequestId },
     #[serde(rename = "shutdown")]

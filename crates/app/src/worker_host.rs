@@ -257,8 +257,13 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                 }
             }
             Cmd::ConsoleEval { code } => {
+                // Pin `df` to the dataset the UI shows as active so a
+                // console line always runs against what the user sees in
+                // the grid, never whichever file loaded last.
+                let dataset = datasets.get(active).map(|(id, _)| *id);
                 let resp = sup.request(engine::protocol::Request::Eval {
                     code: code.clone(),
+                    dataset,
                 });
                 match resp {
                     Ok(r) => match r.status {

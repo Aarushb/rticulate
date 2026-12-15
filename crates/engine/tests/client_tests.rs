@@ -72,11 +72,18 @@ fn supervisor_recovers_after_crash() {
     spec.env.push(("MOCK_CRASH_AFTER".into(), "2".into()));
     let mut sup = SupervisedClient::new(spec);
     sup.request(Request::Init { v: 1 }).unwrap(); // answers 1
-    sup.request(Request::Eval { code: "a".into() }).unwrap(); // answers 2
+    sup.request(Request::Eval {
+        code: "a".into(),
+        dataset: None,
+    })
+    .unwrap(); // answers 2
     // Next request hits a dead worker; the supervisor restarts, re-inits,
     // retries, and succeeds.
     let resp = sup
-        .request(Request::Eval { code: "b".into() })
+        .request(Request::Eval {
+            code: "b".into(),
+            dataset: None,
+        })
         .expect("supervisor should recover");
     match resp.status {
         ResponseStatus::Done { output, .. } => {

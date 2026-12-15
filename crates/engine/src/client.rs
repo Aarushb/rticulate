@@ -178,7 +178,13 @@ impl AnalysisClient {
 
     /// Evaluate user-typed R. Returns captured console output.
     pub fn eval(&mut self, code: &str) -> Result<String, EngineError> {
-        let resp = self.request(Request::Eval { code: code.into() }, |_, _| {})?;
+        let resp = self.request(
+            Request::Eval {
+                code: code.into(),
+                dataset: None,
+            },
+            |_, _| {},
+        )?;
         match resp.status {
             ResponseStatus::Done { output, .. } => Ok(output.unwrap_or_default()),
             ResponseStatus::Error { error } => Err(EngineError::Worker {
@@ -247,7 +253,10 @@ mod tests {
 
     #[test]
     fn id_injection_preserves_op() {
-        let req = Request::Eval { code: "1+1".into() };
+        let req = Request::Eval {
+            code: "1+1".into(),
+            dataset: None,
+        };
         let line = request_line(&req, 7);
         let v: serde_json::Value = serde_json::from_str(line.trim_end()).unwrap();
         assert_eq!(v["id"], 7);

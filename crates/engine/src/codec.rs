@@ -70,6 +70,7 @@ mod tests {
     fn request_line_roundtrip() {
         let req = Request::Eval {
             code: "x <- 1:3\nmean(x)".into(),
+            dataset: None,
         };
         let line = encode_request(&req);
         assert!(line.ends_with('\n'));

@@ -130,15 +130,24 @@ handle_load_data <- function(id, req) {
 
 handle_eval <- function(id, req) {
   code <- req$code
-  env <- if (!is.null(.worker$datasets) && length(.worker$datasets) > 0) {
-    e <- new.env(parent = globalenv())
-    for (h in names(.worker$datasets)) {
-      # Expose the most recent dataset as `df`, a course-friendly default.
-      assign("df", .worker$datasets[[h]], envir = e)
+  env <- new.env(parent = globalenv())
+  requested <- req$dataset
+  if (!is.null(requested)) {
+    # The GUI pins `df` to the dataset its grid and df hint show as
+    # active, so a console line always runs against what the user is
+    # looking at rather than whichever file happened to load last.
+    handle <- as.character(requested)
+    if (!handle %in% names(.worker$datasets)) {
+      return(.werr(id, "E_NO_DATASET",
+                   paste0("No dataset with handle ", handle, " is loaded.")))
     }
-    e
-  } else {
-    new.env(parent = globalenv())
+    assign("df", .worker$datasets[[handle]], envir = env)
+  } else if (length(.worker$datasets) > 0) {
+    # No handle (scripted use): expose the most recent dataset as `df`,
+    # a course-friendly default.
+    for (h in names(.worker$datasets)) {
+      assign("df", .worker$datasets[[h]], envir = env)
+    }
   }
   # Console semantics: errors are part of the conversation, not a
   # protocol failure. An R error returns as status done with the error
