@@ -56,12 +56,16 @@ fn main() {
             }),
             "eval" => {
                 let code = v.get("code").and_then(|x| x.as_str()).unwrap_or("");
+                let dataset = v.get("dataset").and_then(|x| x.as_u64());
                 serde_json::json!({
                     "id": id,
                     "status": "done",
                     "syntax": "",
                     "results": [],
-                    "output": format!("[mock] evaluated: {code}")
+                    "output": match dataset {
+                        Some(d) => format!("[mock] evaluated: {code} on dataset {d}"),
+                        None => format!("[mock] evaluated: {code}"),
+                    }
                 })
             }
             "analyze" => {

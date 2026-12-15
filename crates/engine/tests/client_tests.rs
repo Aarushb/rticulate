@@ -30,6 +30,33 @@ fn eval_echoes_code_in_output() {
 }
 
 #[test]
+fn eval_targets_the_requested_dataset_handle() {
+    let mut client = AnalysisClient::spawn(&mock_spec()).unwrap();
+    client.init().unwrap();
+    let resp = client
+        .request(
+            Request::Eval {
+                code: "mean(df$extra)".into(),
+                dataset: Some(2),
+            },
+            |_, _| {},
+        )
+        .unwrap();
+    match resp.status {
+        ResponseStatus::Done { output, .. } => {
+            // The mock echoes the handle back, proving the field survives
+            // the wire; the real worker binds df to it (golden-tested).
+            assert_eq!(
+                output.as_deref(),
+                Some("[mock] evaluated: mean(df$extra) on dataset 2")
+            );
+        }
+        other => panic!("expected done, got {other:?}"),
+    }
+    client.shutdown();
+}
+
+#[test]
 fn analyze_streams_progress_before_done() {
     let mut client = AnalysisClient::spawn(&mock_spec()).unwrap();
     client.init().unwrap();
