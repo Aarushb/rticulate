@@ -47,6 +47,9 @@ const ID_DS_NEXT: i32 = 3023;
 const ID_CONTEXT_HELP: i32 = 3024;
 const ID_SWITCH_DATASET: i32 = 3021;
 const ID_JUMP_RESULTS: i32 = 3005;
+/// Private id for dialog OK buttons; nothing standard, so wx's
+/// affirmative-id auto-close never fires for it (see ok_cancel_buttons).
+const ID_DIALOG_OK: i32 = 4044;
 
 struct AppState {
     host: EngineHost,
@@ -72,12 +75,19 @@ struct AppState {
 /// Standard dialog button row: OK (or a custom label) wired as the
 /// affirmative default so Enter presses it, Cancel wired as the escape
 /// button so Escape closes. Returns the two buttons.
+///
+/// The OK button deliberately carries a private id instead of the wx
+/// standard OK id: a button whose id matches the dialog's affirmative id
+/// is auto-closed by wxDialogBase::OnButton even when the click handler
+/// refuses (this is what made refused recodes and chi-squares close the
+/// dialog out from under the user). Enter does not need the affirmative
+/// id - set_default drives that - and only the handler ends the modal.
 fn ok_cancel_buttons(
     dialog: &Dialog,
     ok_label: &str,
 ) -> (Button, Button) {
     let ok = Button::builder(dialog)
-        .with_id(ID_OK)
+        .with_id(ID_DIALOG_OK)
         .with_label(ok_label)
         .build();
     ok.set_default();
@@ -85,7 +95,6 @@ fn ok_cancel_buttons(
         .with_id(ID_CANCEL)
         .with_label("Cancel")
         .build();
-    dialog.set_affirmative_id(ID_OK);
     dialog.set_escape_id(ID_CANCEL);
     (ok, cancel)
 }
