@@ -15,6 +15,7 @@ olland <- NULL
 .worker <- new.env(parent = emptyenv())
 .worker$datasets <- list()
 .worker$paths <- list()
+.worker$names <- list()
 .worker$next_dataset_id <- 1L
 
 .wlog <- function(...) {
@@ -115,6 +116,10 @@ handle_load_data <- function(id, req) {
   .worker$next_dataset_id <- .worker$next_dataset_id + 1L
   .worker$datasets[[handle]] <- df
   .worker$paths[[handle]] <- session_csv
+  # The display name survives transforms only if it is stored here:
+  # transform responses rebuild the metadata from these maps, and the
+  # GUI announces switches with this name ("sleep.csv", not "dataset 1").
+  .worker$names[[handle]] <- basename(path)
 
   vars <- lapply(names(df), function(nm) {
     .var_info(df[[nm]], nm, labels[[nm]])
@@ -204,8 +209,18 @@ handle_eval <- function(id, req) {
   vars <- lapply(names(df), function(nm) {
     .var_info(df[[nm]], nm, NULL)
   })
+  # file_name and session_csv must ride along on every response: the GUI
+  # names dataset switches with the first and retargets its grid from the
+  # second, so a transform that drops them turns the dataset into
+  # "dataset 1" and can leave the grid pointing at the wrong file.
   list(n_rows = nrow(df), n_vars = ncol(df), variables = vars,
-       handle = handle)
+       handle = handle,
+       file_name = if (!is.null(.worker$names[[handle]])) {
+         .worker$names[[handle]]
+       } else {
+         basename(.worker$paths[[handle]])
+       },
+       session_csv = .worker$paths[[handle]])
 }
 
 .write_back <- function(handle, df) {
