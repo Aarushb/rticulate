@@ -220,14 +220,23 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                         engine::protocol::ResponseStatus::Done {
                             syntax, dataset: info, spoken_summary, ..
                         } => match info {
-                            Some(info) => push(
-                                &sink,
-                                UiEvent::TransformDone {
-                                    summary: spoken_summary.unwrap_or_default(),
-                                    syntax,
-                                    dataset: info,
-                                },
-                            ),
+                            Some(meta) => {
+                                // Keep the host's metadata current so a
+                                // later dataset switch reports the
+                                // post-transform counts instead of the
+                                // ones from load time.
+                                if let Some(slot) = datasets.get_mut(active) {
+                                    slot.1 = meta.clone();
+                                }
+                                push(
+                                    &sink,
+                                    UiEvent::TransformDone {
+                                        summary: spoken_summary.unwrap_or_default(),
+                                        syntax,
+                                        dataset: meta,
+                                    },
+                                )
+                            }
                             None => push(
                                 &sink,
                                 UiEvent::AnalysisFailed(
@@ -302,14 +311,23 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                         engine::protocol::ResponseStatus::Done {
                             syntax, dataset, spoken_summary, ..
                         } => match dataset {
-                            Some(info) => push(
-                                &sink,
-                                UiEvent::TransformDone {
-                                    summary: spoken_summary.unwrap_or_default(),
-                                    syntax,
-                                    dataset: info,
-                                },
-                            ),
+                            Some(info) => {
+                                // Keep the host's metadata current so a
+                                // later dataset switch reports the
+                                // post-transform counts instead of the
+                                // ones from load time.
+                                if let Some(slot) = datasets.get_mut(active) {
+                                    slot.1 = info.clone();
+                                }
+                                push(
+                                    &sink,
+                                    UiEvent::TransformDone {
+                                        summary: spoken_summary.unwrap_or_default(),
+                                        syntax,
+                                        dataset: info,
+                                    },
+                                )
+                            }
                             None => push(
                                 &sink,
                                 UiEvent::AnalysisFailed(

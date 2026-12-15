@@ -1690,6 +1690,18 @@ fn main() {
                             format!("dataset {}", id)
                         });
                         df_hint.set_label(&format!("df = {}", name));
+                        // Keep the active-dataset mirror on the switched
+                        // position so the Switch dialog marks [active]
+                        // correctly next time it opens.
+                        if let Ok(list) = state_pump.datasets.lock() {
+                            if let Some(pos) =
+                                list.iter().position(|(did, _)| *did == id)
+                            {
+                                if let Ok(mut a) = state_pump.active_dataset.lock() {
+                                    *a = pos;
+                                }
+                            }
+                        }
                         if let Ok(mut slot) = state_pump.dataset.lock() {
                             *slot = Some(info.clone());
                         }
@@ -1726,6 +1738,17 @@ fn main() {
                         ));
                         if let Ok(mut slot) = state_pump.dataset.lock() {
                             *slot = Some(dataset.clone());
+                        }
+                        // Mirror the new metadata into the dataset list so
+                        // the Switch dialog shows post-transform counts.
+                        if let Some(idx) =
+                            state_pump.active_dataset.lock().ok().map(|a| *a)
+                        {
+                            if let Ok(mut list) = state_pump.datasets.lock() {
+                                if idx < list.len() {
+                                    list[idx].1 = dataset.clone();
+                                }
+                            }
                         }
                         fill_grid(&grid, &state_pump);
                         fill_vars(&vars_list, &dataset);
