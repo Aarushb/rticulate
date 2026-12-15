@@ -33,6 +33,7 @@ const ID_VIEW_DATA: i32 = 3014;
 const ID_VIEW_VARS: i32 = 3015;
 const ID_VIEW_RESULTS: i32 = 3016;
 const ID_VIEW_SYNTAX: i32 = 3017;
+const ID_VIEW_CONSOLE: i32 = 3025;
 const ID_CORRELATION: i32 = 3010;
 const ID_CHISQ: i32 = 3011;
 const ID_ANOVA: i32 = 3012;
@@ -618,13 +619,18 @@ fn main() {
                 "Move focus to the variables list",
             )
             .append_item(
+                ID_VIEW_CONSOLE,
+                "&Console\tCtrl+3",
+                "Move focus to the console input; type R and press Enter",
+            )
+            .append_item(
                 ID_VIEW_RESULTS,
-                "&Results pane\tCtrl+3",
+                "Res&ults pane\tCtrl+4",
                 "Move focus to the newest result in the output pane",
             )
             .append_item(
                 ID_VIEW_SYNTAX,
-                "&Syntax editor\tCtrl+4",
+                "S&yntax editor\tCtrl+5",
                 "Move focus to the syntax editor",
             )
             .append_item(
@@ -1466,6 +1472,11 @@ fn main() {
                 notebook.set_selection(1);
                 vars_list.set_focus();
             }
+            ID_VIEW_CONSOLE => {
+                // Land in the input: the console exists to be typed into.
+                notebook.set_selection(2);
+                console_in.set_focus();
+            }
             ID_VIEW_RESULTS => {
                 if let Some(ref wv) = webview {
                     wv.set_focus();
@@ -1710,8 +1721,9 @@ fn main() {
                      Ctrl+Tab  Next page (Data / Variables)\n\
                      Ctrl+1  Data grid\n\
                      Ctrl+2  Variables view\n\
-                     Ctrl+3  Results (output pane)\n\
-                     Ctrl+4  Syntax editor\n\
+                     Ctrl+3  Console (type R, Enter runs)\n\
+                     Ctrl+4  Results (output pane)\n\
+                     Ctrl+5  Syntax editor\n\
                      Up/Down  Console: previous/next command\n\
                      Ctrl+Enter  Recode dialog: submit from the mapping editor\n\
                      Escape  Leave the current editor pane, back to the grid\n\
