@@ -192,6 +192,11 @@ document.addEventListener('keydown', function(e) {
   if (e.key === 'Escape') {
     e.preventDefault();
     if (window.sta) { window.sta.postMessage('escape'); }
+  } else if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key >= '1' && e.key <= '5') {
+    // WebView2 eats plain Ctrl+number before the app's menu
+    // accelerators can see them, so the view jumps are relayed here.
+    e.preventDefault();
+    if (window.sta) { window.sta.postMessage('view:' + e.key); }
   }
 });
 </script>
@@ -493,12 +498,6 @@ fn main() {
             // Escape inside the results pane posts back to the app, which
             // returns focus to the grid: the pane is a deliberate stop,
             // never a trap (WebView2 consumes keys while focused).
-            let grid_for_escape = grid.clone();
-            wv.on_script_message_received(move |event| {
-                if event.get_string().as_deref() == Some("escape") {
-                    grid_for_escape.set_focus();
-                }
-            });
             wv.set_page(&results_shell(), "");
             Some(wv)
         } else {
@@ -508,6 +507,51 @@ fn main() {
         // --- Syntax editor --------------------------------------------
         let editor = StyledTextCtrl::builder(&panel).build();
         editor.set_text("# Generated code appears here as analyses run.\n");
+        // Escape and the Ctrl+1..5 view jumps, relayed out of the results
+        // pane by the page's keydown script: WebView2 consumes those keys
+        // while focused, so they never reach the menu accelerators. The
+        // handler is attached here because the dispatch needs the editor,
+        // which is only created above.
+        if let Some(ref wv) = webview {
+            let grid_for_escape = grid.clone();
+            let nb_for_views = notebook.clone();
+            let vars_for_views = vars_list.clone();
+            let console_for_views = console_in.clone();
+            let wv_for_views = wv.clone();
+            let editor_for_views = editor.clone();
+            wv.on_script_message_received(move |event| {
+                match event.get_string().as_deref() {
+                    Some("escape") => grid_for_escape.set_focus(),
+                    Some(msg) if msg.starts_with("view:") => match &msg[5..] {
+                        "1" => {
+                            nb_for_views.set_selection(0);
+                            grid_for_escape.set_focus();
+                        }
+                        "2" => {
+                            nb_for_views.set_selection(1);
+                            vars_for_views.set_focus();
+                        }
+                        "3" => {
+                            nb_for_views.set_selection(2);
+                            console_for_views.set_focus();
+                        }
+                        "4" => {
+                            nb_for_views.set_selection(3);
+                            wv_for_views.set_focus();
+                            wv_for_views.run_script(
+                                "document.getElementById('results-top').focus();",
+                            );
+                        }
+                        "5" => {
+                            nb_for_views.set_selection(4);
+                            editor_for_views.set_focus();
+                        }
+                        _ => {}
+                    },
+                    _ => {}
+                }
+            });
+        }
         // Escape inside the syntax editor returns to the grid: Scintilla
         // swallows Tab for indentation, so the pane must not be a trap.
         {
