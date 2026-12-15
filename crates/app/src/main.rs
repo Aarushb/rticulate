@@ -147,6 +147,20 @@ fn speak(state: &AppState, msg: &str) {
     }
 }
 
+/// Refuse a dialog run: explain in the dialog's own hint line, speak it,
+/// and put focus back on the control that needs fixing. The dialog stays
+/// open - only the handler ends the modal, never wx.
+fn refuse_dialog<W: wxdragon::window::WxWidget>(
+    state: &AppState,
+    hint: &StaticText,
+    focus: &W,
+    msg: &str,
+) {
+    hint.set_label(msg);
+    speak(state, msg);
+    focus.set_focus();
+}
+
 /// What a page switch should say once focus settles: the view's name
 /// plus, for the data-bearing pages, what is loaded. NVDA's own readout
 /// of a bare grid or list ("grid table", "list") carries no names at
@@ -850,16 +864,26 @@ fn main() {
                 }
                 group.set_selection(0);
 
+                let hint = StaticText::builder(&dialog).with_label("").build();
                 let (ok, cancel) = ok_cancel_buttons(&dialog, "Run test");
 
                 let dialog_dv = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let dv_c = dv.clone();
                 let group_c = group.clone();
+                let hint_c = hint.clone();
+                let dv_f = dv.clone();
+                let group_f = group.clone();
                 ok.on_click(move |_| {
                     let dv_name = dv_c.get_value();
                     let group_name = group_c.get_value();
                     if dv_name.is_empty() || group_name.is_empty() {
+                        refuse_dialog(
+                            &state_run,
+                            &hint_c,
+                            if dv_name.is_empty() { &dv_f } else { &group_f },
+                            "Choose both a test variable and a grouping variable.",
+                        );
                         return;
                     }
                     state_run.host.send(Cmd::AnalyzeIndependentTTest {
@@ -877,6 +901,7 @@ fn main() {
                 s.add(&dv, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 s.add(&group_label, 0, SizerFlag::All, 4);
                 s.add(&group, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
                 let buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 buttons.add(&ok, 0, SizerFlag::All, 4);
                 buttons.add(&cancel, 0, SizerFlag::All, 4);
@@ -960,11 +985,14 @@ fn main() {
                     });
                 }
 
+                let hint = StaticText::builder(&dialog).with_label("").build();
                 let (ok, cancel) = ok_cancel_buttons(&dialog, "Run descriptives");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let vars_c = vars.clone();
                 let by_c = by.clone();
+                let hint_c = hint.clone();
+                let vars_f = vars.clone();
                 ok.on_click(move |_| {
                     let mut chosen: Vec<String> = Vec::new();
                     for i in 0..vars_c.get_count() {
@@ -975,6 +1003,12 @@ fn main() {
                         }
                     }
                     if chosen.is_empty() {
+                        refuse_dialog(
+                            &state_run,
+                            &hint_c,
+                            &vars_f,
+                            "Check at least one variable to summarize.",
+                        );
                         return;
                     }
                     // get_selection is 0-based: item 0 is "(none)",
@@ -996,6 +1030,7 @@ fn main() {
 
                 s.add(&vars_label, 0, SizerFlag::All, 4);
                 s.add(&vars, 2, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
                 s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
                 s.add(&by_label, 0, SizerFlag::All, 4);
                 s.add(&by, 0, SizerFlag::Expand | SizerFlag::All, 4);
@@ -1067,10 +1102,13 @@ fn main() {
                     });
                 }
 
+                let hint = StaticText::builder(&dialog).with_label("").build();
                 let (ok, cancel) = ok_cancel_buttons(&dialog, "Run frequencies");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let vars_c = vars.clone();
+                let hint_c = hint.clone();
+                let vars_f = vars.clone();
                 ok.on_click(move |_| {
                     let mut chosen: Vec<String> = Vec::new();
                     for i in 0..vars_c.get_count() {
@@ -1081,6 +1119,12 @@ fn main() {
                         }
                     }
                     if chosen.is_empty() {
+                        refuse_dialog(
+                            &state_run,
+                            &hint_c,
+                            &vars_f,
+                            "Check at least one variable to tabulate.",
+                        );
                         return;
                     }
                     state_run.host.send(Cmd::AnalyzeFrequencies { vars: chosen });
@@ -1093,6 +1137,7 @@ fn main() {
 
                 s.add(&vars_label, 0, SizerFlag::All, 4);
                 s.add(&vars, 2, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
                 s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
                 let run_buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 run_buttons.add(&ok, 0, SizerFlag::All, 4);
@@ -1136,16 +1181,26 @@ fn main() {
                 method.append("Pearson");
                 method.append("Spearman");
                 method.set_selection(0);
+                let hint = StaticText::builder(&dialog).with_label("").build();
                 let (ok, cancel) = ok_cancel_buttons(&dialog, "Run correlation");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let x_c = x.clone();
                 let y_c = y.clone();
                 let method_c = method.clone();
+                let hint_c = hint.clone();
+                let x_f = x.clone();
+                let y_f = y.clone();
                 ok.on_click(move |_| {
                     let x_name = x_c.get_value();
                     let y_name = y_c.get_value();
                     if x_name.is_empty() || y_name.is_empty() {
+                        refuse_dialog(
+                            &state_run,
+                            &hint_c,
+                            if x_name.is_empty() { &x_f } else { &y_f },
+                            "Choose both a first and a second variable.",
+                        );
                         return;
                     }
                     let m = if method_c.get_selection() == Some(1) {
@@ -1170,6 +1225,7 @@ fn main() {
                 s.add(&y, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 s.add(&method_label, 0, SizerFlag::All, 4);
                 s.add(&method, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
                 let buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 buttons.add(&ok, 0, SizerFlag::All, 4);
                 buttons.add(&cancel, 0, SizerFlag::All, 4);
@@ -1208,15 +1264,25 @@ fn main() {
                     dv.set_selection(0);
                 }
                 group.set_selection(0);
+                let hint = StaticText::builder(&dialog).with_label("").build();
                 let (ok, cancel) = ok_cancel_buttons(&dialog, "Run ANOVA");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let dv_c = dv.clone();
                 let group_c = group.clone();
+                let hint_c = hint.clone();
+                let dv_f = dv.clone();
+                let group_f = group.clone();
                 ok.on_click(move |_| {
                     let dv_name = dv_c.get_value();
                     let group_name = group_c.get_value();
                     if dv_name.is_empty() || group_name.is_empty() {
+                        refuse_dialog(
+                            &state_run,
+                            &hint_c,
+                            if dv_name.is_empty() { &dv_f } else { &group_f },
+                            "Choose both a dependent variable and a grouping variable.",
+                        );
                         return;
                     }
                     state_run.host.send(Cmd::AnalyzeOneWayAnova {
@@ -1233,6 +1299,7 @@ fn main() {
                 s.add(&dv, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 s.add(&group_label, 0, SizerFlag::All, 4);
                 s.add(&group, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
                 let buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 buttons.add(&ok, 0, SizerFlag::All, 4);
                 buttons.add(&cancel, 0, SizerFlag::All, 4);
@@ -1303,14 +1370,24 @@ fn main() {
                     }
                 });
 
+                let hint = StaticText::builder(&dialog).with_label("").build();
                 let (ok, cancel) = ok_cancel_buttons(&dialog, "Run regression");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let dv_c = dv.clone();
                 let pred_ok = predictors.clone();
+                let hint_c = hint.clone();
+                let dv_f = dv.clone();
+                let pred_f = predictors.clone();
                 ok.on_click(move |_| {
                     let dv_name = dv_c.get_value();
                     if dv_name.is_empty() {
+                        refuse_dialog(
+                            &state_run,
+                            &hint_c,
+                            &dv_f,
+                            "Choose a dependent variable.",
+                        );
                         return;
                     }
                     let mut ivs: Vec<String> = Vec::new();
@@ -1320,6 +1397,12 @@ fn main() {
                         }
                     }
                     if ivs.is_empty() {
+                        refuse_dialog(
+                            &state_run,
+                            &hint_c,
+                            &pred_f,
+                            "Add at least one predictor.",
+                        );
                         return;
                     }
                     state_run.host.send(Cmd::AnalyzeRegression { dv: dv_name, ivs });
@@ -1334,6 +1417,7 @@ fn main() {
                 s.add(&dv, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 s.add(&avail_label, 0, SizerFlag::All, 4);
                 s.add(&available, 2, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
                 let buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 buttons.add(&add, 0, SizerFlag::All, 4);
                 buttons.add(&remove, 0, SizerFlag::All, 4);
@@ -1474,14 +1558,23 @@ fn main() {
                 order.append("Ascending");
                 order.append("Descending");
                 order.set_selection(0);
+                let hint = StaticText::builder(&dialog).with_label("").build();
                 let (ok, cancel) = ok_cancel_buttons(&dialog, "Sort");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let var_c = var.clone();
                 let order_c = order.clone();
+                let hint_c = hint.clone();
+                let var_f = var.clone();
                 ok.on_click(move |_| {
                     let name = var_c.get_value();
                     if name.is_empty() {
+                        refuse_dialog(
+                            &state_run,
+                            &hint_c,
+                            &var_f,
+                            "Choose a variable to sort by.",
+                        );
                         return;
                     }
                     state_run.host.send(Cmd::Transform(TransformKind::Sort {
@@ -1498,6 +1591,7 @@ fn main() {
                 s.add(&var, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 s.add(&order_label, 0, SizerFlag::All, 4);
                 s.add(&order, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
                 let buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 buttons.add(&ok, 0, SizerFlag::All, 4);
                 buttons.add(&cancel, 0, SizerFlag::All, 4);
@@ -1532,13 +1626,22 @@ fn main() {
                     SizerFlag::All,
                     4,
                 );
+                let hint = StaticText::builder(&dialog).with_label("").build();
                 let (ok, cancel) = ok_cancel_buttons(&dialog, "Apply filter");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let cond_c = cond.clone();
+                let hint_c = hint.clone();
+                let cond_f = cond.clone();
                 ok.on_click(move |_| {
                     let expr = cond_c.get_value();
                     if expr.trim().is_empty() {
+                        refuse_dialog(
+                            &state_run,
+                            &hint_c,
+                            &cond_f,
+                            "Type the condition for rows to keep, like group == 1.",
+                        );
                         return;
                     }
                     state_run
@@ -1550,6 +1653,7 @@ fn main() {
                     let d = dialog.clone();
                     cancel.on_click(move |_| d.end_modal(5101));
                 }
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
                 let buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 buttons.add(&ok, 0, SizerFlag::All, 4);
                 buttons.add(&cancel, 0, SizerFlag::All, 4);
@@ -1576,15 +1680,25 @@ fn main() {
                 s.add(&name, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 s.add(&expr_label, 0, SizerFlag::All, 4);
                 s.add(&expr, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                let hint = StaticText::builder(&dialog).with_label("").build();
                 let (ok, cancel) = ok_cancel_buttons(&dialog, "Compute");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let name_c = name.clone();
                 let expr_c = expr.clone();
+                let hint_c = hint.clone();
+                let name_f = name.clone();
+                let expr_f = expr.clone();
                 ok.on_click(move |_| {
                     let var_name = name_c.get_value();
                     let expression = expr_c.get_value();
                     if var_name.trim().is_empty() || expression.trim().is_empty() {
+                        refuse_dialog(
+                            &state_run,
+                            &hint_c,
+                            if var_name.trim().is_empty() { &name_f } else { &expr_f },
+                            "Type a variable name and an R expression.",
+                        );
                         return;
                     }
                     state_run.host.send(Cmd::Transform(TransformKind::Compute {
@@ -1597,6 +1711,7 @@ fn main() {
                     let d = dialog.clone();
                     cancel.on_click(move |_| d.end_modal(5101));
                 }
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
                 let buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 buttons.add(&ok, 0, SizerFlag::All, 4);
                 buttons.add(&cancel, 0, SizerFlag::All, 4);
