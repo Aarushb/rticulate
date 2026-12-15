@@ -313,6 +313,10 @@ if (!grepl("df$delta <- with(df, abs(extra))", compute$syntax, fixed = TRUE)) {
   fail(paste0("compute syntax is not the clean form: ", compute$syntax))
 }
 if (!identical(compute$dataset$n_vars, 3L)) fail("compute should add a variable")
+if (!identical(compute$dataset$file_name, basename(session)) ||
+    !identical(compute$dataset$session_csv, session)) {
+  fail("transform responses must keep file_name and session_csv")
+}
 
 sorted <- parsed[[11]]
 if (!identical(sorted$status, "done")) { if (identical(sorted$status, "error")) fail(paste0("sort errored: ", sorted$error$message)) else fail("sort transform failed") }
