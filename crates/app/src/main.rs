@@ -1679,7 +1679,10 @@ fn main() {
                         "Variables view. Lists each column of the active dataset with its type and missing count.",
                     ),
                     2 => String::from(
-                        "Results pane. Newest analysis results, readable as tables with captions. Ctrl+R jumps here after any run.",
+                        "Console. Type R code in the input and press Enter; the result is spoken and appears above. df is the active dataset named just above the input. Up arrow recalls previous lines.",
+                    ),
+                    3 => String::from(
+                        "Results pane. Newest analysis results, readable as tables with captions. Ctrl+R jumps here after any run; Escape returns to the grid.",
                     ),
                     _ => String::from(
                         "Syntax editor. The generated R code for the current result appears here; edit it and press Enter on a line to run. Escape returns to the grid.",
