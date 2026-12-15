@@ -2065,3 +2065,33 @@ fn fill_grid(grid: &Grid, state: &AppState) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::parse_recode_pairs;
+
+    #[test]
+    fn parses_mappings_and_skips_blank_lines() {
+        let pairs = parse_recode_pairs("1 = \"control\"\n\n2 = \"treatment\"\n");
+        assert_eq!(
+            pairs,
+            vec![
+                ("1".to_string(), "\"control\"".to_string()),
+                ("2".to_string(), "\"treatment\"".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn skips_lines_without_a_usable_split() {
+        assert!(parse_recode_pairs("no equals here\n= 5\n5 =\n").is_empty());
+    }
+
+    #[test]
+    fn first_equals_sign_splits_so_quoted_values_keep_theirs() {
+        assert_eq!(
+            parse_recode_pairs("a = b = c"),
+            vec![("a".to_string(), "b = c".to_string())]
+        );
+    }
+}
