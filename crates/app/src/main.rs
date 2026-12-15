@@ -1476,16 +1476,16 @@ fn main() {
                 editor.set_focus();
             }
             ID_NEXT_PAGE => {
+                // No live-region announcement here: the screen reader
+                // already speaks the tab selection and the newly focused
+                // control, and our extra message used to speak right over
+                // them. Focus the page's main control so the readout is
+                // complete and unambiguous.
                 notebook.advance_selection(true);
-                let view = if notebook.selection() == 1 {
-                    "Variables view"
+                if notebook.selection() == 1 {
+                    vars_list.set_focus();
                 } else {
-                    "Data view"
-                };
-                if let Ok(slot) = state_open.announcer.lock() {
-                    if let Some(a) = slot.as_ref() {
-                        announce(a.clone(), view);
-                    }
+                    grid.set_focus();
                 }
             }
             ID_RECODE => {
