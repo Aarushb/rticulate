@@ -1712,6 +1712,8 @@ fn main() {
                      Ctrl+2  Variables view\n\
                      Ctrl+3  Results (output pane)\n\
                      Ctrl+4  Syntax editor\n\
+                     Up/Down  Console: previous/next command\n\
+                     Ctrl+Enter  Recode dialog: submit from the mapping editor\n\
                      Escape  Leave the current editor pane, back to the grid\n\
                      Ctrl+Shift+1/2  Activate dataset 1 or 2
 \
