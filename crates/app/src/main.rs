@@ -1843,10 +1843,16 @@ fn fill_grid(grid: &Grid, state: &AppState) {
     let extra_rows = n_rows - grid.get_number_rows();
     if extra_rows > 0 {
         grid.append_rows(extra_rows, false);
+    } else if extra_rows < 0 {
+        // Transforms can shrink the data (filter); the grid must shrink
+        // with it or filtered-out rows linger on as empty ghosts.
+        grid.delete_rows(n_rows, -extra_rows, false);
     }
     let extra_cols = n_cols - grid.get_number_cols();
     if extra_cols > 0 {
         grid.append_cols(extra_cols, false);
+    } else if extra_cols < 0 {
+        grid.delete_cols(n_cols, -extra_cols, false);
     }
     for (i, h) in headers.iter().enumerate() {
         grid.set_col_label_value(i as i32, h);
