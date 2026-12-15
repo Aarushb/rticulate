@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex};
 use engine::protocol::{DatasetInfo, ResultBlock};
 use live_region::announce;
 use wxdragon::event::WebViewEvents;
+use wxdragon::event::window_events::WindowEventData;
+use wxdragon::keycode::{WXK_DOWN, WXK_UP};
 use wxdragon::prelude::*;
 use wxdragon::widgets::list_ctrl::{ListColumnFormat, ListCtrlStyle};
 use wxdragon::widgets::{CheckListBox, ListCtrl, WebView, WebViewBackend};
@@ -50,6 +52,11 @@ struct AppState {
     datasets: Mutex<Vec<(u64, DatasetInfo)>>,
     active_dataset: Mutex<usize>,
     csv_path: Mutex<Option<PathBuf>>,
+    /// Console command history: Enter appends, Up/Down walk it.
+    console_history: Mutex<Vec<String>>,
+    /// Position inside the history being recalled; None when the user is
+    /// typing fresh input.
+    console_hist_pos: Mutex<Option<usize>>,
     /// The live region through which non-focus events are spoken (analysis
     /// lifecycle and results, never anything a native control announces).
     announcer: Mutex<Option<StaticText>>,
@@ -252,6 +259,8 @@ fn main() {
             datasets: Mutex::new(Vec::new()),
             active_dataset: Mutex::new(0),
             csv_path: Mutex::new(None),
+            console_history: Mutex::new(Vec::new()),
+            console_hist_pos: Mutex::new(None),
             announcer: Mutex::new(Some(announcer)),
         });
 
@@ -312,7 +321,7 @@ fn main() {
         console_page.set_sizer(console_sizer, true);
         notebook.add_page(&console_page, "Console", false, None);
         console_out.set_value(
-            "R console. The loaded dataset is df; Enter runs the line.
+            "R console. df is the active dataset named below. Enter runs the line; Up arrow recalls previous commands.
 ",
         );
         let state_console = Arc::clone(&state);
@@ -321,9 +330,97 @@ fn main() {
             console_in.on_text_enter(move |_| {
                 let code = console_in_c.get_value();
                 if !code.trim().is_empty() {
+                    // Enter stores the line; Up/Down walk the history.
+                    if let Ok(mut hist) = state_console.console_history.lock() {
+                        hist.push(code.clone());
+                    }
+                    if let Ok(mut pos) = state_console.console_hist_pos.lock() {
+                        *pos = None;
+                    }
                     state_console.host.send(Cmd::ConsoleEval { code });
                 }
                 console_in_c.set_value("");
+            });
+        }
+        // Up/Down recall previous console commands; every other key falls
+        // through so normal editing is untouched.
+        {
+            let console_in_k = console_in.clone();
+            let state_keys = Arc::clone(&state);
+            console_in_k.on_key_down(move |event| {
+                let (key, ctrl) = match event {
+                    WindowEventData::Keyboard(ref kbd) => {
+                        (kbd.get_key_code().unwrap_or(0), kbd.control_down())
+                    }
+                    _ => (0, false),
+                };
+                if ctrl || (key != WXK_UP && key != WXK_DOWN) {
+                    event.skip(true);
+                    return;
+                }
+                let hist_len = state_keys
+                    .console_history
+                    .lock()
+                    .map(|h| h.len())
+                    .unwrap_or(0);
+                if hist_len == 0 {
+                    event.skip(true);
+                    return;
+                }
+                let current = state_keys
+                    .console_hist_pos
+                    .lock()
+                    .ok()
+                    .map(|p| *p)
+                    .flatten();
+                if key == WXK_UP {
+                    // Walk back from the newest entry; stop at the first.
+                    let prev = current.map_or(Some(hist_len - 1), |p| {
+                        if p > 0 {
+                            Some(p - 1)
+                        } else {
+                            Some(0)
+                        }
+                    });
+                    if let Ok(mut pos) = state_keys.console_hist_pos.lock() {
+                        *pos = prev;
+                    }
+                    if let Some(p) = prev {
+                        if let Ok(hist) = state_keys.console_history.lock() {
+                            if let Some(cmd) = hist.get(p) {
+                                console_in_k.set_value(cmd);
+                                console_in_k.set_insertion_point_end();
+                            }
+                        }
+                    }
+                } else {
+                    match current {
+                        // Down with nothing being recalled: normal caret.
+                        None => {
+                            event.skip(true);
+                        }
+                        Some(p) if p + 1 < hist_len => {
+                            if let Ok(mut pos) = state_keys.console_hist_pos.lock() {
+                                *pos = Some(p + 1);
+                            }
+                            if let Ok(hist) = state_keys.console_history.lock() {
+                                if let Some(cmd) = hist.get(p + 1) {
+                                    console_in_k.set_value(cmd);
+                                    console_in_k.set_insertion_point_end();
+                                }
+                            }
+                        }
+                        // Past the newest entry: clear the line like a shell.
+                        Some(_) => {
+                            if let Ok(mut pos) = state_keys.console_hist_pos.lock() {
+                                *pos = None;
+                            }
+                            console_in_k.set_value("");
+                            console_in_k.set_insertion_point_end();
+                        }
+                    }
+                }
+                // Consumed: Up/Down mean history here, not caret motion.
             });
         }
 
