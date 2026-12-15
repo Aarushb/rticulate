@@ -123,36 +123,44 @@ fn parse_recode_pairs(text: &str) -> Vec<(String, String)> {
     pairs
 }
 
-/// Validate and submit the Recode dialog. Refuses with an explanatory
-/// message instead of silently doing nothing; returns true when sent.
+/// Speak a non-focus message through the app's live region. Usable while
+/// dialogs are open: NVDA reports live-region changes wherever focus sits.
+fn speak(state: &AppState, msg: &str) {
+    if let Ok(slot) = state.announcer.lock() {
+        if let Some(a) = slot.as_ref() {
+            announce(a.clone(), msg);
+        }
+    }
+}
+
+/// Validate and submit the Recode dialog. A refusal puts the explanation
+/// in the dialog's own hint line, speaks it, and returns focus to the
+/// mappings editor — no nested message dialog, because its OK cascades
+/// into closing this dialog (reproduced and confirmed). Returns true when
+/// the request was sent.
 fn submit_recode(
+    state: &AppState,
     dialog: &Dialog,
-    host: &EngineHost,
     var_name: &str,
     text: &str,
+    hint: &StaticText,
+    edit: &TextCtrl,
 ) -> bool {
     if var_name.trim().is_empty() {
-        MessageDialog::builder(
-            dialog,
-            "Choose a variable to recode first.",
-            "Recode needs a variable",
-        )
-        .build()
-        .show_modal();
+        hint.set_label("Choose a variable to recode first.");
+        speak(state, "Recode needs a variable: choose a variable to recode first.");
+        edit.set_focus();
         return false;
     }
     let pairs = parse_recode_pairs(text);
     if pairs.is_empty() {
-        MessageDialog::builder(
-            dialog,
-            "No value mappings found. Type one mapping per line as old = new, for example 1 = \"control\".",
-            "Recode needs mappings",
-        )
-        .build()
-        .show_modal();
+        hint.set_label("No value mappings found. One mapping per line, as old = new, for example 1 = \"control\".");
+        speak(state, "Recode needs mappings: one mapping per line, as old = new, for example 1 = \"control\".");
+        edit.set_focus();
         return false;
     }
-    host.send(Cmd::TransformRecode {
+    hint.set_label("");
+    state.host.send(Cmd::TransformRecode {
         var: var_name.to_string(),
         pairs,
     });
@@ -1292,12 +1300,18 @@ fn main() {
                 let yates = CheckBox::builder(&dialog)
                     .with_label("Apply Yates' continuity correction (2 x 2 tables)")
                     .build();
+                // Refusals land here, inside the dialog, so dismissing an
+                // error can never close the dialog itself.
+                let hint = StaticText::builder(&dialog).with_label("").build();
                 let (ok, cancel) = ok_cancel_buttons(&dialog, "Run test");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let info_c = info.clone();
                 let row_c = row.clone();
                 let col_c = col.clone();
+                let hint_c = hint.clone();
+                let row_focus = row.clone();
+                let col_focus = col.clone();
                 ok.on_click(move |_| {
                     let row_name = row_c.get_value();
                     let col_name = col_c.get_value();
@@ -1324,15 +1338,16 @@ fn main() {
                             "Choose both a row and a column variable before running the test."
                                 .to_string()
                         };
-                        MessageDialog::builder(
-                            &dialog_ok,
-                            &msg,
-                            "Chi-square needs two variables",
-                        )
-                        .build()
-                        .show_modal();
+                        hint_c.set_label(&msg);
+                        speak(&state_run, &msg);
+                        if row_name.is_empty() {
+                            row_focus.set_focus();
+                        } else {
+                            col_focus.set_focus();
+                        }
                         return;
                     }
+                    hint_c.set_label("");
                     state_run.host.send(Cmd::AnalyzeChiSquare {
                         row: row_name,
                         col: col_name,
@@ -1349,6 +1364,7 @@ fn main() {
                 s.add(&col_label, 0, SizerFlag::All, 4);
                 s.add(&col, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 s.add(&yates, 0, SizerFlag::All, 4);
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
                 let buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 buttons.add(&ok, 0, SizerFlag::All, 4);
                 buttons.add(&cancel, 0, SizerFlag::All, 4);
@@ -1574,15 +1590,26 @@ fn main() {
 2 = \"treatment\"
 ");
 
+                // Refusals land here, inside the dialog, so dismissing an
+                // error can never close the dialog itself.
+                let hint = StaticText::builder(&dialog).with_label("").build();
                 let (ok, cancel) = ok_cancel_buttons(&dialog, "Recode");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let var_c = var.clone();
                 let map_c = map_edit.clone();
+                let hint_c = hint.clone();
                 ok.on_click(move |_| {
                     let var_name = var_c.get_value();
                     let text = map_c.get_value();
-                    submit_recode(&dialog_ok, &state_run.host, &var_name, &text);
+                    submit_recode(
+                        &state_run,
+                        &dialog_ok,
+                        &var_name,
+                        &text,
+                        &hint_c,
+                        &map_c,
+                    );
                 });
                 {
                     let d = dialog.clone();
@@ -1595,6 +1622,7 @@ fn main() {
                     let var_k = var.clone();
                     let dialog_k = dialog.clone();
                     let state_k = Arc::clone(&state_open);
+                    let hint_k = hint.clone();
                     map_k.on_key_down(move |event| {
                         let (key, ctrl) = match event {
                             WindowEventData::Keyboard(ref kbd) => {
@@ -1605,7 +1633,14 @@ fn main() {
                         if key == WXK_RETURN && ctrl {
                             let var_name = var_k.get_value();
                             let text = map_k.get_value();
-                            submit_recode(&dialog_k, &state_k.host, &var_name, &text);
+                            submit_recode(
+                                &state_k,
+                                &dialog_k,
+                                &var_name,
+                                &text,
+                                &hint_k,
+                                &map_k,
+                            );
                         } else {
                             // Plain Enter (and everything else) keeps the
                             // normal editing behaviour, newline included.
@@ -1618,6 +1653,7 @@ fn main() {
                 s.add(&var, 0, SizerFlag::Expand | SizerFlag::All, 4);
                 s.add(&map_label, 0, SizerFlag::All, 4);
                 s.add(&map_edit, 1, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
                 let run_buttons = BoxSizer::builder(Orientation::Horizontal).build();
                 run_buttons.add(&ok, 0, SizerFlag::All, 4);
                 run_buttons.add(&cancel, 0, SizerFlag::All, 4);
