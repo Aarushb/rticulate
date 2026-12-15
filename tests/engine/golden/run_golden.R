@@ -74,6 +74,8 @@ requests <- c(
   '{"op":"eval","id":54,"code":"nrow(df)"}',
   '{"op":"load_data","id":41,"path":"tests/engine/golden/fixtures/treatment_outcome.csv"}',
   '{"op":"analyze","id":42,"analysis":"chisq.independence","dataset":4,"params":{"row":"treatment","col":"outcome","correct":true}}',
+  '{"op":"eval","id":60,"code":"mean(df$extra)","dataset":1}',
+  '{"op":"eval","id":61,"code":"nrow(df)","dataset":4}',
   '{"op":"shutdown"}'
 )
 
@@ -345,6 +347,32 @@ if (is.null(sav_eval) || !identical(sav_eval$status, "done")) {
 }
 if (!grepl("20", sav_eval$output %||% "")) {
   fail(paste0("sav session wrong: ", sav_eval$output %||% "NULL"))
+}
+
+# eval with an explicit dataset handle binds df to THAT dataset, not the
+# most recently loaded one. treatment_outcome (handle 4) was loaded last,
+# yet mean(df$extra) must answer from sleep (handle 1, post-transform:
+# the ten kept extras average 0.75). Without the handle, evals 3/7/52/54
+# above still exercise the most-recent fallback.
+if (!identical(by_id(1)$dataset$handle, "1") ||
+    !identical(by_id(41)$dataset$handle, "4")) {
+  fail("dataset handles are not 1 and 4; eval requests 60/61 assume them")
+}
+eval_sleep <- by_id(60)
+if (is.null(eval_sleep) || !identical(eval_sleep$status, "done")) {
+  fail("eval with dataset handle 1 did not complete")
+}
+if (!grepl("0.75", eval_sleep$output %||% "")) {
+  fail(paste0("df was not bound to sleep (handle 1): ",
+              eval_sleep$output %||% "NULL"))
+}
+eval_treat <- by_id(61)
+if (is.null(eval_treat) || !identical(eval_treat$status, "done")) {
+  fail("eval with dataset handle 4 did not complete")
+}
+if (!grepl("200", eval_treat$output %||% "")) {
+  fail(paste0("df was not bound to treatment_outcome (handle 4): ",
+              eval_treat$output %||% "NULL"))
 }
 
 cat("GOLDEN TESTS PASSED:", length(parsed),
