@@ -1707,6 +1707,23 @@ fn main() {
                             &format!("Console: {}", output),
                             0,
                         );
+                        // Speak the result: console output is the answer,
+                        // and without this the user has to go looking for
+                        // whether anything happened.
+                        let one_line: String =
+                            output.split_whitespace().collect::<Vec<_>>().join(" ");
+                        if one_line.is_empty() {
+                            say("Console: no output.");
+                        } else {
+                            let head: String = one_line.chars().take(200).collect();
+                            if head.len() < one_line.len() {
+                                say(&format!(
+                                    "Console: {head} … more in the console output."
+                                ));
+                            } else {
+                                say(&format!("Console: {head}"));
+                            }
+                        }
                     }
                     UiEvent::DatasetSwitched { id, info } => {
                         let name = info.file_name.clone().unwrap_or_else(|| {
