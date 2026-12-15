@@ -9,6 +9,7 @@ mod worker_host;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use engine::protocol::{DatasetInfo, ResultBlock};
 use live_region::announce;
@@ -58,6 +59,10 @@ struct AppState {
     /// Position inside the history being recalled; None when the user is
     /// typing fresh input.
     console_hist_pos: Mutex<Option<usize>>,
+    /// View-name announcement queued on page switches, spoken by the pump
+    /// after a short delay so it never speaks over the screen reader's
+    /// own focus readout of the switch.
+    pending_announce: Mutex<Option<(Instant, String)>>,
     /// The live region through which non-focus events are spoken (analysis
     /// lifecycle and results, never anything a native control announces).
     announcer: Mutex<Option<StaticText>>,
@@ -130,6 +135,50 @@ fn speak(state: &AppState, msg: &str) {
         if let Some(a) = slot.as_ref() {
             announce(a.clone(), msg);
         }
+    }
+}
+
+/// What a page switch should say once focus settles: the view's name
+/// plus, for the data-bearing pages, what is loaded. NVDA's own readout
+/// of a bare grid or list ("grid table", "list") carries no names at
+/// all, which is the gap this fills.
+fn view_line(state: &AppState, selection: usize) -> String {
+    match selection {
+        0 => state
+            .dataset
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .map(|info| {
+                let name = info
+                    .file_name
+                    .clone()
+                    .unwrap_or_else(|| String::from("dataset"));
+                format!(
+                    "Data view: {}, {} rows, {} variables.",
+                    name, info.n_rows, info.n_vars
+                )
+            })
+            .unwrap_or_else(|| String::from("Data view: no dataset loaded.")),
+        1 => state
+            .dataset
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .map(|info| format!("Variables view: {} variables.", info.n_vars))
+            .unwrap_or_else(|| String::from("Variables view: no dataset loaded.")),
+        2 => String::from("Console view."),
+        3 => String::from("Results pane."),
+        _ => String::from("Syntax editor."),
+    }
+}
+
+/// Queue a view-name announcement; the pump speaks it after a short
+/// delay so it lands after the screen reader's own focus readout of the
+/// switch instead of speaking over it.
+fn queue_view_announce(state: &AppState, msg: String) {
+    if let Ok(mut slot) = state.pending_announce.lock() {
+        *slot = Some((Instant::now(), msg));
     }
 }
 
@@ -333,6 +382,7 @@ fn main() {
             csv_path: Mutex::new(None),
             console_history: Mutex::new(Vec::new()),
             console_hist_pos: Mutex::new(None),
+            pending_announce: Mutex::new(None),
             announcer: Mutex::new(Some(announcer)),
         });
 
@@ -527,6 +577,7 @@ fn main() {
             let console_for_views = console_in.clone();
             let wv_for_views = wv.clone();
             let editor_for_views = editor.clone();
+            let state_for_views = Arc::clone(&state);
             wv.on_script_message_received(move |event| {
                 match event.get_string().as_deref() {
                     Some("escape") => grid_for_escape.set_focus(),
@@ -534,14 +585,26 @@ fn main() {
                         "1" => {
                             nb_for_views.set_selection(0);
                             grid_for_escape.set_focus();
+                            queue_view_announce(
+                                &state_for_views,
+                                view_line(&state_for_views, 0),
+                            );
                         }
                         "2" => {
                             nb_for_views.set_selection(1);
                             vars_for_views.set_focus();
+                            queue_view_announce(
+                                &state_for_views,
+                                view_line(&state_for_views, 1),
+                            );
                         }
                         "3" => {
                             nb_for_views.set_selection(2);
                             console_for_views.set_focus();
+                            queue_view_announce(
+                                &state_for_views,
+                                view_line(&state_for_views, 2),
+                            );
                         }
                         "4" => {
                             nb_for_views.set_selection(3);
@@ -549,10 +612,18 @@ fn main() {
                             wv_for_views.run_script(
                                 "document.getElementById('results-top').focus();",
                             );
+                            queue_view_announce(
+                                &state_for_views,
+                                view_line(&state_for_views, 3),
+                            );
                         }
                         "5" => {
                             nb_for_views.set_selection(4);
                             editor_for_views.set_focus();
+                            queue_view_announce(
+                                &state_for_views,
+                                view_line(&state_for_views, 4),
+                            );
                         }
                         _ => {}
                     },
@@ -1527,24 +1598,29 @@ fn main() {
             ID_VIEW_DATA => {
                 notebook.set_selection(0);
                 grid.set_focus();
+                queue_view_announce(&state_open, view_line(&state_open, 0));
             }
             ID_VIEW_VARS => {
                 notebook.set_selection(1);
                 vars_list.set_focus();
+                queue_view_announce(&state_open, view_line(&state_open, 1));
             }
             ID_VIEW_CONSOLE => {
                 // Land in the input: the console exists to be typed into.
                 notebook.set_selection(2);
                 console_in.set_focus();
+                queue_view_announce(&state_open, view_line(&state_open, 2));
             }
             ID_VIEW_RESULTS => {
                 if let Some(ref wv) = webview {
                     wv.set_focus();
                     wv.run_script("document.getElementById('results-top').focus();");
                 }
+                queue_view_announce(&state_open, view_line(&state_open, 3));
             }
             ID_VIEW_SYNTAX => {
                 editor.set_focus();
+                queue_view_announce(&state_open, view_line(&state_open, 4));
             }
             ID_NEXT_PAGE => {
                 // No live-region announcement here: the screen reader
@@ -1553,11 +1629,16 @@ fn main() {
                 // them. Focus the page's main control so the readout is
                 // complete and unambiguous.
                 notebook.advance_selection(true);
-                if notebook.selection() == 1 {
+                let sel = notebook.selection();
+                if sel == 1 {
                     vars_list.set_focus();
                 } else {
                     grid.set_focus();
                 }
+                queue_view_announce(
+                    &state_open,
+                    view_line(&state_open, sel.max(0) as usize),
+                );
             }
             ID_RECODE => {
                 let Some(info) = state_open.dataset.lock().ok().and_then(|g| g.clone())
@@ -1846,6 +1927,21 @@ fn main() {
                     }
                 }
             };
+            // Speak a queued view announcement only once the screen
+            // reader's own focus readout has had a head start; anything
+            // sooner spoke right over it (the reason the old immediate
+            // announcement was removed).
+            let due = state_pump.pending_announce.lock().ok().and_then(|slot| {
+                slot.as_ref().and_then(|(when, msg)| {
+                    (when.elapsed().as_millis() >= 500).then(|| msg.clone())
+                })
+            });
+            if let Some(msg) = due {
+                say(&msg);
+                if let Ok(mut slot) = state_pump.pending_announce.lock() {
+                    *slot = None;
+                }
+            }
             for ev in events {
                 match ev {
                     UiEvent::WorkerReady(info) => {
