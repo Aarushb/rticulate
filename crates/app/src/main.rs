@@ -1087,16 +1087,45 @@ fn main() {
                 let yates = CheckBox::builder(&dialog)
                     .with_label("Apply Yates' continuity correction (2 x 2 tables)")
                     .build();
-                let ok = Button::builder(&dialog).with_label("Run test").build();
-                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Run test");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
+                let info_c = info.clone();
                 let row_c = row.clone();
                 let col_c = col.clone();
                 ok.on_click(move |_| {
                     let row_name = row_c.get_value();
                     let col_name = col_c.get_value();
                     if row_name.is_empty() || col_name.is_empty() {
+                        // Silence was the bug: say exactly why the test
+                        // will not run instead of just refusing.
+                        let cats: Vec<String> = info_c
+                            .variables
+                            .iter()
+                            .filter(|v| v.var_type != "numeric")
+                            .map(|v| v.name.clone())
+                            .collect();
+                        let msg = if cats.len() < 2 {
+                            format!(
+                                "This dataset has only {} categorical variable(s){}. A chi-square test of independence needs two different categorical variables.",
+                                cats.len(),
+                                if cats.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(" ({})", cats.join(", "))
+                                }
+                            )
+                        } else {
+                            "Choose both a row and a column variable before running the test."
+                                .to_string()
+                        };
+                        MessageDialog::builder(
+                            &dialog_ok,
+                            &msg,
+                            "Chi-square needs two variables",
+                        )
+                        .build()
+                        .show_modal();
                         return;
                     }
                     state_run.host.send(Cmd::AnalyzeChiSquare {
