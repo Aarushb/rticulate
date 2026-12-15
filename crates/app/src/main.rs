@@ -1434,7 +1434,6 @@ fn main() {
                 // A check list where exactly one is checked models the radio;
                 // keyboard: arrows + space, same interaction as elsewhere.
                 let choices = ListBox::builder(&dialog).build();
-                let mut index_map: Vec<u64> = Vec::new();
                 for (i, (id, info)) in list_snapshot.iter().enumerate() {
                     let name = info.file_name.clone().unwrap_or_else(|| {
                         format!("dataset {}", id)
@@ -1444,23 +1443,18 @@ fn main() {
                         name, info.n_rows, info.n_vars,
                         if i == active { "  [active]" } else { "" }
                     ));
-                    index_map.push(*id);
                 }
                 if active < list_snapshot.len() {
                     choices.set_selection(active as u32, true);
                 }
 
-                let ok = Button::builder(&dialog).with_label("Switch").build();
-                let cancel = Button::builder(&dialog).with_label("Cancel").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Switch");
                 let dialog_ok = dialog.clone();
                 let state_run = Arc::clone(&state_open);
                 let choices_c = choices.clone();
                 ok.on_click(move |_| {
-                    let sel = choices_c.get_selection();
-                    if let Some(sel) = sel {
-                        let id = index_map.get(sel as usize).copied().unwrap_or(0);
+                    if let Some(sel) = choices_c.get_selection() {
                         state_run.host.send(Cmd::SwitchDataset { index: sel as usize });
-                        let _ = id;
                     }
                     dialog_ok.end_modal(5100);
                 });
