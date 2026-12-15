@@ -14,7 +14,7 @@ use engine::protocol::{DatasetInfo, ResultBlock};
 use live_region::announce;
 use wxdragon::event::WebViewEvents;
 use wxdragon::event::window_events::WindowEventData;
-use wxdragon::keycode::{WXK_DOWN, WXK_UP};
+use wxdragon::keycode::{WXK_DOWN, WXK_RETURN, WXK_UP};
 use wxdragon::prelude::*;
 use wxdragon::widgets::list_ctrl::{ListColumnFormat, ListCtrlStyle};
 use wxdragon::widgets::{CheckListBox, ListCtrl, WebView, WebViewBackend};
@@ -99,6 +99,64 @@ fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+/// Parse recode mapping lines ("old = new"), one pair per line; blank lines
+/// and lines without a usable split are skipped. The first '=' separates
+/// old from new, so a quoted new value may itself contain '='.
+fn parse_recode_pairs(text: &str) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(eq) = line.find('=') {
+            let from = line[..eq].trim().to_string();
+            let new = line[eq + 1..].trim().to_string();
+            if !from.is_empty() && !new.is_empty() {
+                pairs.push((from, new));
+            }
+        }
+    }
+    pairs
+}
+
+/// Validate and submit the Recode dialog. Refuses with an explanatory
+/// message instead of silently doing nothing; returns true when sent.
+fn submit_recode(
+    dialog: &Dialog,
+    host: &EngineHost,
+    var_name: &str,
+    text: &str,
+) -> bool {
+    if var_name.trim().is_empty() {
+        MessageDialog::builder(
+            dialog,
+            "Choose a variable to recode first.",
+            "Recode needs a variable",
+        )
+        .build()
+        .show_modal();
+        return false;
+    }
+    let pairs = parse_recode_pairs(text);
+    if pairs.is_empty() {
+        MessageDialog::builder(
+            dialog,
+            "No value mappings found. Type one mapping per line as old = new, for example 1 = \"control\".",
+            "Recode needs mappings",
+        )
+        .build()
+        .show_modal();
+        return false;
+    }
+    host.send(Cmd::TransformRecode {
+        var: var_name.to_string(),
+        pairs,
+    });
+    dialog.end_modal(5100);
+    true
 }
 
 fn results_shell() -> String {
@@ -1469,35 +1527,36 @@ fn main() {
                 ok.on_click(move |_| {
                     let var_name = var_c.get_value();
                     let text = map_c.get_value();
-                    if var_name.trim().is_empty() {
-                        return;
-                    }
-                    let mut pairs: Vec<(String, String)> = Vec::new();
-                    for line in text.lines() {
-                        let line = line.trim();
-                        if line.is_empty() {
-                            continue;
-                        }
-                        if let Some(eq) = line.find('=') {
-                            let from = line[..eq].trim().to_string();
-                            let new = line[eq + 1..].trim().to_string();
-                            if !from.is_empty() && !new.is_empty() {
-                                pairs.push((from, new));
-                            }
-                        }
-                    }
-                    if pairs.is_empty() {
-                        return;
-                    }
-                    state_run.host.send(Cmd::TransformRecode {
-                        var: var_name,
-                        pairs,
-                    });
-                    dialog_ok.end_modal(5100);
+                    submit_recode(&dialog_ok, &state_run.host, &var_name, &text);
                 });
                 {
                     let d = dialog.clone();
                     cancel.on_click(move |_| d.end_modal(5101));
+                }
+                // Ctrl+Enter submits from inside the mapping editor, where
+                // plain Enter must stay a newline between mappings.
+                {
+                    let map_k = map_edit.clone();
+                    let var_k = var.clone();
+                    let dialog_k = dialog.clone();
+                    let state_k = Arc::clone(&state_open);
+                    map_k.on_key_down(move |event| {
+                        let (key, ctrl) = match event {
+                            WindowEventData::Keyboard(ref kbd) => {
+                                (kbd.get_key_code().unwrap_or(0), kbd.control_down())
+                            }
+                            _ => (0, false),
+                        };
+                        if key == WXK_RETURN && ctrl {
+                            let var_name = var_k.get_value();
+                            let text = map_k.get_value();
+                            submit_recode(&dialog_k, &state_k.host, &var_name, &text);
+                        } else {
+                            // Plain Enter (and everything else) keeps the
+                            // normal editing behaviour, newline included.
+                            event.skip(true);
+                        }
+                    });
                 }
 
                 s.add(&var_label, 0, SizerFlag::All, 4);
