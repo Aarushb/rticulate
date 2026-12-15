@@ -1614,10 +1614,10 @@ fn main() {
                 let s = BoxSizer::builder(Orientation::Vertical).build();
 
                 let list_label = StaticText::builder(&dialog)
-                    .with_label("Loaded datasets (radio selects the one analyses run on):")
+                    .with_label("Loaded datasets (analyses run on the selected one):")
                     .build();
-                // A check list where exactly one is checked models the radio;
-                // keyboard: arrows + space, same interaction as elsewhere.
+                // Arrow to choose, Enter or Switch to activate; [active]
+                // marks the current one.
                 let choices = ListBox::builder(&dialog).build();
                 for (i, (id, info)) in list_snapshot.iter().enumerate() {
                     let name = info.file_name.clone().unwrap_or_else(|| {
