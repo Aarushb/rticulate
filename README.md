@@ -48,7 +48,7 @@ Other point-and-click statistics software I tried, like SPSS (and its open sourc
 ### Under the hood
 
 - UI: built with the native wxWidgets interface, via the [wxDragon](https://crates.io/crates/wxdragon) Rust binding, statically linked
-- Speech: dynamic events announced through the [live-region](https://github.com/accessware/live-region) crate, a dedicated live region for native UI, not web ARIA
+- Speech: dynamic events announced through the [live-region](https://github.com/accessware/live-region) crate, a dedicated live region for native UI, not web ARIA ([NVDA #19329](https://github.com/nvaccess/nvda/issues/19329): silent in WebView2)
 - Optimised: the release binary is a single ~10 MB executable with no runtime dependencies beyond R itself. It talks to a persistent R process over a line-delimited JSON protocol
 - Testing: 17 engine and application tests plus a golden harness verifying 26 end-to-end responses against textbook datasets
 
