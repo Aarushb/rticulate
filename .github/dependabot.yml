@@ -1,0 +1,13 @@
+version: 2
+updates:
+  # Workspace crates: wxdragon and transitive native deps drift quietly;
+  # a weekly PR keeps the wxWidgets build from rotting.
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+  # The wx drive/visual harness pins its Python tooling here.
+  - package-ecosystem: pip
+    directory: "/spikes/m0/harness"
+    schedule:
+      interval: weekly
