@@ -49,7 +49,6 @@ jobs:
             Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg" -OutFile $nupkg
             Expand-Archive $nupkg $dir -Force
           }
-          }
       - name: Locate build tools and export environment
         shell: pwsh
         run: |
@@ -98,7 +97,6 @@ jobs:
             $nupkg = Join-Path $env:TEMP "microsoft.web.webview2.$version.nupkg"
             Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg" -OutFile $nupkg
             Expand-Archive $nupkg $dir -Force
-          }
           }
       - name: Locate build tools and export environment
         shell: pwsh
