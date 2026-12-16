@@ -161,13 +161,20 @@ fn refuse_dialog<W: wxdragon::window::WxWidget>(
     focus.set_focus();
 }
 
-/// What a page switch should say once focus settles: the view's name
-/// plus, for the data-bearing pages, what is loaded. NVDA's own readout
-/// of a bare grid or list ("grid table", "list") carries no names at
-/// all, which is the gap this fills.
+/// What a jump to the data grid or variables list should say once focus
+/// settles: their bare readouts ("grid table", "list") carry no names,
+/// which is the gap this fills. The console, results, and syntax panes
+/// read their own labels and headings, so they get no delayed line.
 fn view_line(state: &AppState, selection: usize) -> String {
     match selection {
-        0 => state
+        1 => state
+            .dataset
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .map(|info| format!("Variables view: {} variables.", info.n_vars))
+            .unwrap_or_else(|| String::from("Variables view: no dataset loaded.")),
+        _ => state
             .dataset
             .lock()
             .ok()
@@ -183,16 +190,6 @@ fn view_line(state: &AppState, selection: usize) -> String {
                 )
             })
             .unwrap_or_else(|| String::from("Data view: no dataset loaded.")),
-        1 => state
-            .dataset
-            .lock()
-            .ok()
-            .and_then(|g| g.clone())
-            .map(|info| format!("Variables view: {} variables.", info.n_vars))
-            .unwrap_or_else(|| String::from("Variables view: no dataset loaded.")),
-        2 => String::from("Console view."),
-        3 => String::from("Results pane."),
-        _ => String::from("Syntax editor."),
     }
 }
 
@@ -624,10 +621,6 @@ fn main() {
                         "3" => {
                             nb_for_views.set_selection(2);
                             console_for_views.set_focus();
-                            queue_view_announce(
-                                &state_for_views,
-                                view_line(&state_for_views, 2),
-                            );
                         }
                         "4" => {
                             nb_for_views.set_selection(3);
@@ -635,18 +628,10 @@ fn main() {
                             wv_for_views.run_script(
                                 "document.getElementById('results-top').focus();",
                             );
-                            queue_view_announce(
-                                &state_for_views,
-                                view_line(&state_for_views, 3),
-                            );
                         }
                         "5" => {
                             nb_for_views.set_selection(4);
                             editor_for_views.set_focus();
-                            queue_view_announce(
-                                &state_for_views,
-                                view_line(&state_for_views, 4),
-                            );
                         }
                         _ => {}
                     },
@@ -1731,20 +1716,21 @@ fn main() {
             }
             ID_VIEW_CONSOLE => {
                 // Land in the input: the console exists to be typed into.
+                // No queued line here: the screen reader's own readout of
+                // "Console input (Enter runs)" already names the pane, and
+                // the delayed announcement only interrupted it.
                 notebook.set_selection(2);
                 console_in.set_focus();
-                queue_view_announce(&state_open, view_line(&state_open, 2));
             }
             ID_VIEW_RESULTS => {
+                // Same: the results heading reads itself.
                 if let Some(ref wv) = webview {
                     wv.set_focus();
                     wv.run_script("document.getElementById('results-top').focus();");
                 }
-                queue_view_announce(&state_open, view_line(&state_open, 3));
             }
             ID_VIEW_SYNTAX => {
                 editor.set_focus();
-                queue_view_announce(&state_open, view_line(&state_open, 4));
             }
             ID_NEXT_PAGE => {
                 // No live-region announcement here: the screen reader
