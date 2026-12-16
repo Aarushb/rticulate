@@ -2170,21 +2170,28 @@ fn main() {
                             &format!("Console: {}", output),
                             0,
                         );
-                        // Speak the result: console output is the answer,
-                        // and without this the user has to go looking for
-                        // whether anything happened.
+                        // Speak the result itself - no "Console:" prefix
+                        // (focus is already there) and no R element index
+                        // ("[1] "); the raw output keeps both.
                         let one_line: String =
                             output.split_whitespace().collect::<Vec<_>>().join(" ");
-                        if one_line.is_empty() {
-                            say("Console: no output.");
+                        let mut spoken = one_line.as_str();
+                        while spoken.starts_with('[') {
+                            match spoken.find(']') {
+                                Some(end) if end <= 5 && spoken[1..end].chars().all(|c| c.is_ascii_digit()) => {
+                                    spoken = spoken[end + 1..].trim_start();
+                                }
+                                _ => break,
+                            }
+                        }
+                        if spoken.is_empty() {
+                            say("No output.");
                         } else {
-                            let head: String = one_line.chars().take(200).collect();
-                            if head.len() < one_line.len() {
-                                say(&format!(
-                                    "Console: {head} … more in the console output."
-                                ));
+                            let head: String = spoken.chars().take(200).collect();
+                            if head.len() < spoken.len() {
+                                say(&format!("{head} … more in the console output."));
                             } else {
-                                say(&format!("Console: {head}"));
+                                say(head.as_str());
                             }
                         }
                     }
