@@ -1364,7 +1364,7 @@ fn main() {
                 let pred_ok = predictors.clone();
                 let hint_c = hint.clone();
                 let dv_f = dv.clone();
-                let pred_f = predictors.clone();
+                let avail_f = available.clone();
                 ok.on_click(move |_| {
                     let dv_name = dv_c.get_value();
                     if dv_name.is_empty() {
@@ -1383,11 +1383,14 @@ fn main() {
                         }
                     }
                     if ivs.is_empty() {
+                        // Focus the available list, not the empty chosen
+                        // one: an empty list gives the screen reader
+                        // nothing to announce.
                         refuse_dialog(
                             &state_run,
                             &hint_c,
-                            &pred_f,
-                            "Add at least one predictor.",
+                            &avail_f,
+                            "Add at least one predictor from the available list.",
                         );
                         return;
                     }
