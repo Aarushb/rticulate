@@ -10,6 +10,10 @@
   <img src="docs/images/screenshot_main.png" alt="RTiculate main window: the data grid of the sleep dataset on top, the results pane below showing an independent samples t-test table, the generated R code in the syntax editor, and the summary in the status bar" width="760">
 </p>
 
+<p align="center">
+  <img src="docs/images/screenshot_console.png" alt="the console pane: labeled console output showing mean(df$extra) returning 1.54, a df hint naming the active dataset, and the console input line" width="760">
+</p>
+
 Accessible statistical analysis software for blind and sighted students, built so we can work through the same stats course in the same program.
 
 ## Why?
@@ -38,10 +42,6 @@ Other point-and-click statistics software I tried, like SPSS (and its open sourc
 - Results rendered in an embedded HTML view for better screen reader readability of nonlinear content
 - Exposes the R syntax for each dialog for reference and reuse
 - Keyboard first: Ctrl+1 through Ctrl+5 jump to the grid, variables, console, results, and syntax panes from anywhere in the app. F1 lists every keyboard shortcut, and Shift+F1 provides contextual help for the current pane
-
-<p align="center">
-  <img src="docs/images/screenshot_console.png" alt="the console pane: labeled console output showing mean(df$extra) returning 1.54, a df hint naming the active dataset, and the console input line" width="760">
-</p>
 
 ## Architecture
 
