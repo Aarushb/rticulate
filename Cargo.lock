@@ -227,7 +227,7 @@ checksum = "ba92c8f4591bf29f89716b45e5f5f56577adbb81426e5620c6e994da7c88bb7a"
 
 [[package]]
 name = "engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -944,6 +944,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rticulate"
+version = "0.1.1"
+dependencies = [
+ "csv",
+ "embed-manifest",
+ "engine",
+ "live-region",
+ "serde_json",
+ "winresource",
+ "wxdragon",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "2.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1123,19 +1136,6 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
-
-[[package]]
-name = "stataccess"
-version = "0.1.0"
-dependencies = [
- "csv",
- "embed-manifest",
- "engine",
- "live-region",
- "serde_json",
- "winresource",
- "wxdragon",
-]
 
 [[package]]
 name = "syn"
