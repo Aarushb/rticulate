@@ -76,6 +76,7 @@ requests <- c(
   '{"op":"analyze","id":42,"analysis":"chisq.independence","dataset":4,"params":{"row":"treatment","col":"outcome","correct":true}}',
   '{"op":"eval","id":60,"code":"mean(df$extra)","dataset":1}',
   '{"op":"eval","id":61,"code":"nrow(df)","dataset":4}',
+  '{"op":"transform","id":62,"dataset":1,"op_name":"recode","params":{"var":"extra","pairs":[{"from":"0.7","new":"\\"sleepy\\""}]}}',
   '{"op":"shutdown"}'
 )
 
@@ -248,6 +249,13 @@ if (!grepl("df[[\"group\"]][df[[\"group\"]] == 1] <- 11",
            rec$syntax, fixed = TRUE)) {
   fail(paste0("recode syntax not the eager subset form: ", rec$syntax))
 }
+# The summary must say what the column became: recoding to quoted values
+# coerces the whole column to text, and downstream analyses (mean of a
+# text column is NA) hinge on knowing that.
+if (!grepl("the column is now numeric", rec$spoken_summary %||% "")) {
+  fail(paste0("recode summary lost the column type: ",
+              rec$spoken_summary %||% "NULL"))
+}
 
 # linear regression on the numeric group code: slope t equals the
 # canonical t in magnitude (1.8608), R-squared = 0.1613, and the intercept
@@ -377,6 +385,18 @@ if (is.null(eval_treat) || !identical(eval_treat$status, "done")) {
 if (!grepl("200", eval_treat$output %||% "")) {
   fail(paste0("df was not bound to treatment_outcome (handle 4): ",
               eval_treat$output %||% "NULL"))
+}
+
+# Recoding extra to a quoted value coerces the whole column to text; the
+# spoken summary must say so (id 62, appended so earlier indices stay
+# put, recodes extra 0.7 -> "sleepy").
+text_recode <- by_id(62)
+if (is.null(text_recode) || !identical(text_recode$status, "done")) {
+  fail("text recode did not complete")
+}
+if (!grepl("the column is now text", text_recode$spoken_summary %||% "")) {
+  fail(paste0("text recode summary wrong: ",
+              text_recode$spoken_summary %||% "NULL"))
 }
 
 cat("GOLDEN TESTS PASSED:", length(parsed),
