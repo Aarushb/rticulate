@@ -22,18 +22,18 @@ Point-and-click statistics software solves the structure problem with dialogs, t
 
 - **Open data** from CSV, TSV, Excel (`.xlsx`/`.xls`), or SPSS (`.sav`) into an editable grid whose cells announce row and column headers under NVDA and JAWS.
 - **Analyses**: descriptives (optionally by group), frequencies, independent-samples t-test, correlation (Pearson/Spearman), chi-square with Cramér's V, one-way ANOVA with Levene and Shapiro-Wilk checks, and linear regression with multiple predictors.
-- **Data management**: sort, filter, compute variable, and recode, each generating the exact R code it runs. Recoding a column to text tells you so, before a later `mean()` returns `NA`.
-- **Multiple datasets in one session**: switch from a dialog or straight to dataset 1 or 2 with Ctrl+Shift+1/2; every announcement names the dataset and its row and column counts, transforms included.
-- **An interactive R console**: type any R code and press Enter; the result is announced, Up/Down recall previous commands, `df` always refers to the active dataset, and errors come back as ordinary console text, not failures.
-- **Results**: every result is an HTML table in an embedded browser pane, with captions, header cells, one heading per result, and full screen reader table navigation. Each result is announced as a one-line summary when it arrives, and numbers are formatted to course conventions.
-- **Syntax you can take with you**: every dialog shows the R code it generated, in a syntax editor you can edit and rerun. The code shown is byte-identical to the code that ran, because the R engine generates it and the interface never rewrites it.
-- **Keyboard first**: the panes jump with Ctrl+1 through Ctrl+5 in tab order (grid, variables, console, results, syntax) and those jumps work from every pane, results included. Every dialog runs on Enter, closes on Escape, and gives a reason when it refuses. F1 lists every keyboard shortcut, and Shift+F1 speaks a tip for the current pane.
+- **Data management**: sort, filter, compute variable, and recode, each generating the exact R code it runs.
+- **Multiple datasets in one session**: switch from a dialog or straight to dataset 1 or 2 with Ctrl+Shift+1/2; every announcement names the dataset and its row and column counts.
+- **An interactive R console**: type any R code and press Enter; the result is announced, Up/Down recall previous commands, and R errors print in the console.
+- **Results**: every result is an HTML table in an embedded browser pane, with captions, header cells, one heading per result, and screen reader table navigation. Each result is announced as a one-line summary when it arrives, and numbers are formatted to course conventions.
+- **Syntax you can take with you**: every dialog shows the R code it generated, in a syntax editor you can edit and rerun.
+- **Keyboard first**: Ctrl+1 through Ctrl+5 jump to the grid, variables, console, results, and syntax panes from anywhere in the app. Every dialog runs on Enter, closes on Escape, and gives a reason when it refuses. F1 lists every keyboard shortcut, and Shift+F1 speaks a tip for the current pane.
 
 <p align="center">
   <img src="docs/images/screenshot_console.png" alt="the console pane: labeled console output showing mean(df$extra) returning 1.54, a df hint naming the active dataset, and the console input line" width="760">
 </p>
 
-Under the hood it is a native wxWidgets interface (via the wxDragon Rust binding, statically linked into a single ~10 MB executable with no runtime dependencies beyond R itself) talking to a persistent R process over a line-delimited JSON protocol, with speech going through a live region rather than stealing focus. The analysis layer is verified against canonical textbook datasets: the sleep-data t-test, ANOVA, and regression values you find in R's own documentation, checked end to end by an automated golden-file suite, engine protocol tests, and my own NVDA sessions.
+Under the hood it is a native wxWidgets interface (via the wxDragon Rust binding, statically linked into a single ~10 MB executable with no runtime dependencies beyond R itself) talking to a persistent R process over a line-delimited JSON protocol, with speech going through a live region. The analysis layer is verified against canonical textbook datasets: the sleep-data t-test, ANOVA, and regression values you find in R's own documentation, checked end to end by an automated golden-file suite, engine protocol tests, and my own NVDA sessions.
 
 ## Architecture
 
