@@ -357,8 +357,13 @@ handle_eval <- function(id, req) {
     syntax <- paste(stmts, collapse = "
 ")
     df <- .write_back(handle, df)
-    summary <- sprintf("Recoded variable %s with %d mapping(s).",
-                       var, length(pairs_list))
+    # Recoding to quoted values turns the whole column into text (R
+    # coerces on subassignment), which surprises analyses downstream -
+    # mean() of a text column is NA - so the summary says what the column
+    # became.
+    summary <- sprintf("Recoded variable %s with %d mapping(s); the column is now %s.",
+                       var, length(pairs_list),
+                       if (is.numeric(df[[var]])) "numeric" else "text")
   } else {
     return(.werr(id, "E_UNKNOWN_TRANSFORM",
                  paste0("Unknown transform: ", op)))
