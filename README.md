@@ -7,7 +7,7 @@
 [![Accessibility: UIA & Live Region](https://img.shields.io/badge/A11y-UIA%20%26%20Live%20Region-purple.svg)](crates/app/src/main.rs)
 
 <p align="center">
-  <img src="docs/images/screenshot_main.png" alt="RTiculate main window: an accessible data grid of the sleep dataset on top, the results pane below showing an independent samples t-test table with the generated R code in the syntax editor, and the spoken summary in the status bar" width="760">
+  <img src="docs/images/screenshot_main.png" alt="RTiculate main window: the data grid of the sleep dataset on top, the results pane below showing an independent samples t-test table, the generated R code in the syntax editor, and the summary in the status bar" width="760">
 </p>
 
 Accessible statistical analysis software for blind and sighted students, built so we can work through the same stats course in the same program.
@@ -22,12 +22,12 @@ Point-and-click statistics software solves the structure problem with dialogs, t
 
 - **Open data** from CSV, TSV, Excel (`.xlsx`/`.xls`), or SPSS (`.sav`) into an editable grid whose cells announce row and column headers under NVDA and JAWS.
 - **Analyses**: descriptives (optionally by group), frequencies, independent-samples t-test, correlation (Pearson/Spearman), chi-square with Cramér's V, one-way ANOVA with Levene and Shapiro-Wilk checks, and linear regression with multiple predictors.
-- **Data management**: sort, filter, compute variable, and recode, each generating the exact R code it runs. Recoding a column to text tells you so, before a later `mean()` quietly turns into `NA`.
-- **Multiple datasets in one session**: switch from a dialog or straight to dataset 1 or 2 with Ctrl+Shift+1/2; every announcement names the dataset and its current shape, transforms included.
-- **An interactive R console**: type any R code, Enter runs it, and the result is spoken the moment it lands. `df` always means the dataset you are looking at, Up/Down recall previous commands, and errors come back as ordinary console text, not failures.
-- **Results that read well**: every result is a real HTML table in an embedded browser pane (captions, header cells, one heading per result, full screen reader table navigation), preceded by a one-sentence spoken summary, with numbers formatted to course conventions.
+- **Data management**: sort, filter, compute variable, and recode, each generating the exact R code it runs. Recoding a column to text tells you so, before a later `mean()` returns `NA`.
+- **Multiple datasets in one session**: switch from a dialog or straight to dataset 1 or 2 with Ctrl+Shift+1/2; every announcement names the dataset and its row and column counts, transforms included.
+- **An interactive R console**: type any R code and press Enter; the result is announced, Up/Down recall previous commands, `df` always refers to the active dataset, and errors come back as ordinary console text, not failures.
+- **Results**: every result is an HTML table in an embedded browser pane, with captions, header cells, one heading per result, and full screen reader table navigation. Each result is announced as a one-line summary when it arrives, and numbers are formatted to course conventions.
 - **Syntax you can take with you**: every dialog shows the R code it generated, in a syntax editor you can edit and rerun. The code shown is byte-identical to the code that ran, because the R engine generates it and the interface never rewrites it.
-- **Keyboard first**: the panes jump with Ctrl+1 through Ctrl+5 in tab order (grid, variables, console, results, syntax) and those jumps work from every pane, results included. Every dialog runs on Enter, closes on Escape, and tells you why when it refuses. A shortcut reference lives under F1, and Shift+F1 speaks a short tip for wherever you are.
+- **Keyboard first**: the panes jump with Ctrl+1 through Ctrl+5 in tab order (grid, variables, console, results, syntax) and those jumps work from every pane, results included. Every dialog runs on Enter, closes on Escape, and gives a reason when it refuses. F1 lists every keyboard shortcut, and Shift+F1 speaks a tip for the current pane.
 
 <p align="center">
   <img src="docs/images/screenshot_console.png" alt="the console pane: labeled console output showing mean(df$extra) returning 1.54, a df hint naming the active dataset, and the console input line" width="760">
@@ -67,11 +67,22 @@ flowchart TD
     WorkerHost -->|Spoken Output Summaries| LiveRegion
 ```
 
-RTiculate couples a native wxWidgets frontend with a background worker thread executing R commands, streaming structured HTML tables and live speech feedback into the UI without ever blocking on R.
-
 ## Status and roadmap
 
-v0.1.1 is released: the full analysis, data-management, multi-dataset, and console feature set, kept honest by an automated test suite and daily NVDA use in my own coursework. Windows first (macOS and Linux are scoped, not yet validated). What is queued next: accessible graphs — rendering plots as navigable structures the way the rest of the app renders tables, so a blind student can explore a chart instead of being handed an image — a proper user manual, verbosity options for console announcements, and saving back to Excel and SPSS formats. Design docs live in `docs/` (the [PRD](docs/PRD.md) and [technical spec](docs/TECHNICAL_SPEC.md)); the research behind them is in `docs/research/`.
+v0.1.1 is current. Windows first; macOS and Linux are scoped, not started.
+
+- [x] Analyses: descriptives, frequencies, t-test, correlation, chi-square, ANOVA, regression
+- [x] Data management: sort, filter, compute, recode
+- [x] Import from CSV, TSV, Excel, and SPSS
+- [x] Multiple datasets per session
+- [x] Console with command history and spoken results
+- [x] Results as navigable HTML tables
+- [ ] Graphs: plots rendered as navigable structure, not an image
+- [ ] User manual
+- [ ] Console output: find, go to line, verbosity settings
+- [ ] Save back to Excel and SPSS
+
+Design docs are in `docs/` ([PRD](docs/PRD.md), [technical spec](docs/TECHNICAL_SPEC.md)); the research behind them is in `docs/research/`.
 
 ## Getting started
 
