@@ -1,4 +1,4 @@
-//! stataccess main window: the wx shell wired to the R worker engine.
+//! RTiculate main window: the wx shell wired to the R worker engine.
 //!
 //! Four regions per the PRD: the data grid, the statistics menus, the
 //! results pane (HTML in an embedded web view), and the syntax editor.
@@ -379,7 +379,7 @@ fn main() {
     SystemOptions::set_option_by_int("msw.no-manifest-check", 1);
     let _ = wxdragon::main(|_| {
         let frame = Frame::builder()
-            .with_title("stataccess")
+            .with_title("RTiculate")
             .with_size(Size::new(1280, 860))
             .build();
         frame.create_status_bar(1, 0, -1, "statusbar");
@@ -1992,7 +1992,7 @@ fn main() {
                     )
                     .build();
                 text.set_value(
-                    "stataccess keyboard shortcuts\n\n\
+                    "RTiculate keyboard shortcuts\n\n\
                      Ctrl+O  Open a data file (CSV, Excel, SPSS)\n\
                      Ctrl+T  Independent samples t-test dialog\n\
                      Ctrl+R  Jump to results (output pane)\n\
@@ -2060,7 +2060,7 @@ fn main() {
                 match ev {
                     UiEvent::WorkerReady(info) => {
                         let msg = format!(
-                            "stataccess engine ready, R {}. Open a data file to begin.",
+                            "RTiculate engine ready, R {}. Open a data file to begin.",
                             info.r
                         );
                         say(&msg);

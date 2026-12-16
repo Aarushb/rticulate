@@ -1,6 +1,6 @@
-# stataccess Product Requirements Document
+# RTiculate Product Requirements Document
 
-Status: **APPROVED**, planning gate passed 2026-09-29. The owner approved the plan with these resolutions: stack decided by the M0 bake-off (wxDragon leads, PySide6 runner-up), both R and SPSS syntax committed (R first), Windows-first **with the explicit condition that cross-platform support stays scoped and worked toward, never deferred away**, and the working title "stataccess" staying until a better name shows up. Implementation has begun. Research backing for every claim lives in [`docs/research/`](research/).
+Status: **APPROVED**, planning gate passed 2026-09-29. The owner approved the plan with these resolutions: stack decided by the M0 bake-off (wxDragon leads, PySide6 runner-up), both R and SPSS syntax committed (R first), Windows-first **with the explicit condition that cross-platform support stays scoped and worked toward, never deferred away**, and the working title "RTiculate" staying until a better name shows up. Implementation has begun. Research backing for every claim lives in [`docs/research/`](research/).
 
 ---
 
@@ -130,4 +130,4 @@ These are requirements, numbered for reference in tests and reviews.
 2. **Windows-first confirm.** macOS and Linux designed-for but unverified until after v0.1. Confirm that's acceptable.
 3. **MVP scope sign-off** as listed under v0.1 above.
 4. **SPSS support**: resolved by owner decision on 2026-09-29. A course in the program uses SPSS, so both R and SPSS are committed scope; order per the owner is free, and the plan is R first (v0.1), SPSS syntax generation immediately after, PSPP-backed SPSS execution by v1.0 (spec section 1.3).
-5. **Name**: resolved for now. Renaming is genuinely cheap until release (a repo setting plus find-and-replace; GitHub redirects old URLs), so "stataccess" stays as the working title and a rename remains a five-minute job whenever inspiration strikes.
+5. **Name**: resolved for now. Renaming is genuinely cheap until release (a repo setting plus find-and-replace; GitHub redirects old URLs), so "RTiculate" stays as the working title and a rename remains a five-minute job whenever inspiration strikes.

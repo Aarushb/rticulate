@@ -8,11 +8,11 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    let manifest = embed_manifest::new_manifest("stataccess.AppManifest")
+    let manifest = embed_manifest::new_manifest("rticulate.AppManifest")
         .dpi_awareness(embed_manifest::manifest::DpiAwareness::PerMonitorV2)
         .active_code_page(embed_manifest::manifest::ActiveCodePage::Utf8);
     let manifest_path = std::path::Path::new(&std::env::var("OUT_DIR").unwrap())
-        .join("stataccess.manifest");
+        .join("rticulate.manifest");
     std::fs::write(&manifest_path, manifest.to_string()).unwrap();
 
     let mut res = winresource::WindowsResource::new();

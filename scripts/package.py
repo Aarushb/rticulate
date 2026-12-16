@@ -16,10 +16,10 @@ REPO = Path(__file__).resolve().parents[1]
 VERSION = re.search(
     r'^version = "(.*)"', (REPO / "Cargo.toml").read_text(), re.M
 ).group(1)
-NAME = f"stataccess-{VERSION}-windows-x64"
+NAME = f"rticulate-{VERSION}-windows-x64"
 
 FIRST_RUN = """\
-stataccess: accessible statistical analysis for blind and sighted
+RTiculate: accessible statistical analysis for blind and sighted
 students.
 
 You need R (4.6 or newer) with the jsonlite package installed; the
@@ -39,10 +39,10 @@ speaks each answer the moment it lands.
 
 def main() -> int:
     release = REPO / "target" / "release"
-    exe = release / "stataccess.exe"
+    exe = release / "rticulate.exe"
     if not exe.exists():
         print(
-            "missing stataccess.exe; build release first:\n"
+            "missing rticulate.exe; build release first:\n"
             "  cargo build --release"
         )
         return 2
@@ -50,7 +50,7 @@ def main() -> int:
     dist.mkdir(parents=True, exist_ok=True)
     out = dist / f"{NAME}.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.write(exe, "stataccess.exe")
+        z.write(exe, "rticulate.exe")
         z.writestr("FIRST-RUN.txt", FIRST_RUN)
     size = out.stat().st_size / (1024 * 1024)
     print(f"wrote {out} ({size:.1f} MB)")

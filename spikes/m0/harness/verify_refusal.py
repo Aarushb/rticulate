@@ -104,7 +104,7 @@ def open_dialog(pid):
     return rec_h
 
 env = dict(os.environ, STA_OPEN=FIXTURE)
-proc = subprocess.Popen([os.path.join(ROOT, "target", "debug", "stataccess.exe")],
+proc = subprocess.Popen([os.path.join(ROOT, "target", "debug", "rticulate.exe")],
                         env=env, stderr=subprocess.PIPE)
 pid = proc.pid
 ok_all = True

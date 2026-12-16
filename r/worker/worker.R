@@ -1,4 +1,4 @@
-# stataccess R worker: protocol v1 loop.
+# RTiculate R worker: protocol v1 loop.
 #
 # Speaks line-delimited JSON on stdin/stdout (docs/TECHNICAL_SPEC.md
 # section 4). The worker is the single source of truth for code

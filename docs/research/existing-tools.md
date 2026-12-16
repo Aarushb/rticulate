@@ -1,6 +1,6 @@
 # Existing statistical tools and their accessibility: research findings
 
-Date: 2026-09-29. Scope: landscape review of GUI statistics packages and blind-accessibility tooling, to inform the design of an accessible statistics application (stataccess). Sources were fetched and verified where possible; claims that rest on inference rather than a fetched source are marked as such. Accessibility here means real usability with assistive technology (screen readers via UI Automation on Windows, AX API on macOS, AT-SPI on Linux), not WCAG paperwork alone.
+Date: 2026-09-29. Scope: landscape review of GUI statistics packages and blind-accessibility tooling, to inform the design of an accessible statistics application (RTiculate). Sources were fetched and verified where possible; claims that rest on inference rather than a fetched source are marked as such. Accessibility here means real usability with assistive technology (screen readers via UI Automation on Windows, AX API on macOS, AT-SPI on Linux), not WCAG paperwork alone.
 
 ---
 
@@ -33,7 +33,7 @@ The single most transferable pattern across all of these: **dialogs that write c
 - Data sets are ordinary R data frames; exactly one is active; one active model (lm, glm, ...) at a time; the toolbar keeps both visible.
 
 ### 2.3 Plugin system
-- Plugins are ordinary R packages named `RcmdrPlugin.*` that contribute menus and dialogs; over 30 packages depend on or import Rcmdr (e.g., RcmdrPlugin.EZR, RcmdrPlugin.survival, RcmdrPlugin.KMggplot2, RcmdrPlugin.FactoMineR, RcmdrPlugin.DoE; BiodiversityR builds on it) (CRAN page). Plugins are loaded at startup or via Tools > "Load Rcmdr plug-in(s)...". This is the same shape stataccess will likely want: extensions are code packages that register dialogs which also emit code.
+- Plugins are ordinary R packages named `RcmdrPlugin.*` that contribute menus and dialogs; over 30 packages depend on or import Rcmdr (e.g., RcmdrPlugin.EZR, RcmdrPlugin.survival, RcmdrPlugin.KMggplot2, RcmdrPlugin.FactoMineR, RcmdrPlugin.DoE; BiodiversityR builds on it) (CRAN page). Plugins are loaded at startup or via Tools > "Load Rcmdr plug-in(s)...". This is the same shape RTiculate will likely want: extensions are code packages that register dialogs which also emit code.
 
 ### 2.4 Menu taxonomy (verified against the "Getting Started with the R Commander" vignette source, v2.8-0)
 Source: https://raw.githubusercontent.com/RCmdr-Project/rcmdr/master/pkg/vignettes/Getting-Started-with-the-Rcmdr.Rnw
@@ -167,7 +167,7 @@ T-TEST GROUPS=gender(1 2)
 ### 7.1 The BrailleR package
 - GitHub: https://github.com/ajrgodfrey/BrailleR; docs site: https://ajrgodfrey.github.io/BrailleR/. Stated objectives: "Make accessing output simpler." / "Gain access to the content depicted in a graph." / "Make it easier for blind users to create their own R markdown documents." / "Replace the tasks other users can do quickly using the RStudio IDE." The README is explicit that blind users cannot use RStudio and that R is the most blind-friendly system because its scripts are plain text.
 - Key functions: `VI()` (Visual Interpretation / "View Image") returns a text interpretation of graph objects ("a text interpretation of graph objects"; for histograms it "will detail the total number of items, the midpoints of bars, and the counts" and is "not meant as any form of expert system"); text wrappers that turn common R output (summary, model fits) into more concise linear text; `SVGThis()`/tactile SVG generation; `WTF()` ("What's This Figure?") describes the current plot; `WhereXY()` tabulates point locations; WriteR, a self-contained accessible Python editor for R Markdown, ships with the package (Godfrey and Curtis 2016).
-- Structural limits (the lesson for stataccess): VI() output is one linear speech/braille stream; there is no notion of navigation, layers, or re-reading a single piece. The package's own wish list shows the ceiling: VI coverage is incomplete ("Functions for the VI method to be completed include: VI.prcomp(), VI.factanal(), VI.glm(), VI.htest()?"), scatter plots remain the open hard case, and planned work links plots to the `sonify` package.
+- Structural limits (the lesson for RTiculate): VI() output is one linear speech/braille stream; there is no notion of navigation, layers, or re-reading a single piece. The package's own wish list shows the ceiling: VI coverage is incomplete ("Functions for the VI method to be completed include: VI.prcomp(), VI.factanal(), VI.glm(), VI.htest()?"), scatter plots remain the open hard case, and planned work links plots to the `sonify` package.
 - Sustainability risk: BrailleR "was removed from the CRAN repository" and "Archived on 2025-09-09 as requires archived package 'extrafont'" (https://cran.r-project.org/web/packages/BrailleR/index.html). A single-maintainer accessibility stack can silently fall out of the ecosystem. John Fox's death in 2025 similarly orphaned R Commander. Redundancy and institutional ownership matter.
 
 ### 7.2 Godfrey, "Statistical Software from a Blind Person's Perspective" (R Journal 5(1), 2013, DOI 10.32614/RJ-2013-007)
@@ -186,7 +186,7 @@ T-TEST GROUPS=gender(1 2)
 - https://r-resources.massey.ac.nz/papers/deims16tactile/. SVG with embedded text is the carrier (R's default `svg()` loses text; gridSVG preserves it, enabling braille substitution for embossing, tested on ViewPlus embossers and IVEO touchpads). "Minimal human engagement in the process of tactile image creation" is the goal. Blind students should be exposed to every medium (speech, tactile, braille) to learn which works for them.
 
 ### 7.5 The interaction model: "An accessible interaction model for data visualisation in statistics" (Godfrey, Murrell, Sorge, ICCHP 2018)
-- https://r-resources.massey.ac.nz/papers/icchp18/. This is the most directly reusable design in the literature for stataccess:
+- https://r-resources.massey.ac.nz/papers/icchp18/. This is the most directly reusable design in the literature for RTiculate:
   - Accessible SVG in the browser (DIAGcess) replaces R's inaccessible graphics device; XML annotations carry semantics and speech strings.
   - "A hierarchical navigation model... breaks down the data exploration over multiple layers of abstraction": (1) whole-plot summary; (2) major components (e.g., one boxplot: "Boxplot for month 5. Quartiles 1, 11, 18, 32, 45. 1 outlier."); (3) drill into single components (median, whiskers, outliers one by one). Arrow keys navigate: down expands, left/right siblings, up abstracts; verbosity is user-configurable; visual highlighting and magnification ride along for low-vision users and sighted collaborators.
   - Discrete graphs are navigated element-wise; continuous ones must be discretized (point-by-point reading is "absolutely useless").

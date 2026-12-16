@@ -1,6 +1,6 @@
 # Screen reader experience of an HTML results pane in an embedded web view
 
-Research question: should stataccess render the results/output pane (statistical tables, notes, plot descriptions, generated code) as well-marked-up HTML in an embedded web view (wxWebView/WebView2 on Windows) rather than as native widgets? This document evaluates the screen reader side only. Research date: 2026-09-29.
+Research question: should RTiculate render the results/output pane (statistical tables, notes, plot descriptions, generated code) as well-marked-up HTML in an embedded web view (wxWebView/WebView2 on Windows) rather than as native widgets? This document evaluates the screen reader side only. Research date: 2026-09-29.
 
 ## 1. Executive summary
 

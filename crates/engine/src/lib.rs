@@ -1,4 +1,4 @@
-//! stataccess engine: the client half of the R worker protocol.
+//! RTiculate engine: the client half of the R worker protocol.
 //!
 //! The worker is a persistent R process speaking line-delimited JSON over
 //! stdin/stdout (protocol v1, `docs/TECHNICAL_SPEC.md` section 4). This

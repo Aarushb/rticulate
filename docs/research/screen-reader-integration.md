@@ -1,6 +1,6 @@
 # Screen Reader Integration and Announcement Design: Research Findings
 
-Date: 2026-09-29. Scope: programmatic screen reader integration (speech and braille bridges) and announcement design for the stataccess statistics application. All claims carry a source URL or are explicitly marked as inference/uncertain.
+Date: 2026-09-29. Scope: programmatic screen reader integration (speech and braille bridges) and announcement design for the RTiculate statistics application. All claims carry a source URL or are explicitly marked as inference/uncertain.
 
 ---
 
@@ -202,7 +202,7 @@ Net effect for the app: a `DialogBuilder` abstraction (whatever the GUI framewor
 
 ---
 
-## 5. Announcement design rules for stataccess
+## 5. Announcement design rules for RTiculate
 
 ### 5.1 Channel selection
 

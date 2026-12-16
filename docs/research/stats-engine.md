@@ -1,6 +1,6 @@
 # Statistical Engine Evaluation and Syntax-Generation Architecture
 
-Research document, stataccess project. Research date: 2026-09-29. Package versions are as reported by the sources on that date; verify before implementation.
+Research document, RTiculate project. Research date: 2026-09-29. Package versions are as reported by the sources on that date; verify before implementation.
 
 Scope of this document: choose the statistical engine (the thing that actually computes results) and the protocol between the GUI and that engine, including how user-visible syntax is generated. Companion topics (GUI toolkit, data model) are out of scope.
 
@@ -181,7 +181,7 @@ Verified from docs.rs: **statrs 0.19.1, MIT**, self-described as "a functional p
 
 ### 7.3 R Commander (the model for our syntax mode)
 
-Verified from John Fox's JSS article: "Menu and dialog-box selections generate R commands, which are recorded in a script window and are echoed, along with output, to an output window... The script window also provides the ability to edit, enter, and re-execute commands." A design objective was "to render visible the relationship between choices made in the GUI and the R commands that they generate" [S23]. Rcmdr is GPL (>= 2), version 2.15.0, built on tcltk, with a large plugin ecosystem (CRAN page, verified) [S24]. This is exactly the GUI-to-syntax relationship stataccess wants; what R Commander lacks (accessible widgets, structured output) is the gap this project exists to fill.
+Verified from John Fox's JSS article: "Menu and dialog-box selections generate R commands, which are recorded in a script window and are echoed, along with output, to an output window... The script window also provides the ability to edit, enter, and re-execute commands." A design objective was "to render visible the relationship between choices made in the GUI and the R commands that they generate" [S23]. Rcmdr is GPL (>= 2), version 2.15.0, built on tcltk, with a large plugin ecosystem (CRAN page, verified) [S24]. This is exactly the GUI-to-syntax relationship RTiculate wants; what R Commander lacks (accessible widgets, structured output) is the gap this project exists to fill.
 
 ### 7.4 SPSS "Paste to syntax"
 
@@ -236,7 +236,7 @@ Transport: newline-delimited JSON, one object per line, over the worker's stdin/
 Handshake:
 
 ```
---> {"v":1,"op":"init","client":"stataccess 0.1"}
+--> {"v":1,"op":"init","client":"RTiculate 0.1"}
 <-- {"v":1,"op":"init_ok","engine":{"r":"4.5.1","packages":{"car":"3.1-5","PMCMRplus":"1.9.12",...},"capabilities":["t_test","anova",...]}}
 ```
 

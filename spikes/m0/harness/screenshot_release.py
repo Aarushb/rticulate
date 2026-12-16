@@ -131,7 +131,7 @@ def focus_cross_thread(target_hwnd):
 
 env = dict(os.environ, STA_OPEN=FIXTURE)
 proc = subprocess.Popen(
-    [os.path.join(ROOT, "target", "debug", "stataccess.exe")], env=env)
+    [os.path.join(ROOT, "target", "debug", "rticulate.exe")], env=env)
 pid = proc.pid
 try:
     assert wait_window(pid, "stataccess", 30), "main window never appeared"

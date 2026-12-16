@@ -1,4 +1,4 @@
-# stataccess
+# RTiculate
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust: 2021 Edition](https://img.shields.io/badge/Rust-2021-orange.svg?logo=rust&logoColor=white)](Cargo.toml)
@@ -7,7 +7,7 @@
 [![Accessibility: UIA & Live Region](https://img.shields.io/badge/A11y-UIA%20%26%20Live%20Region-purple.svg)](crates/app/src/main.rs)
 
 <p align="center">
-  <img src="docs/images/screenshot_main.png" alt="stataccess main window: an accessible data grid of the sleep dataset on top, the results pane below showing an independent samples t-test table with the generated R code in the syntax editor, and the spoken summary in the status bar" width="760">
+  <img src="docs/images/screenshot_main.png" alt="RTiculate main window: an accessible data grid of the sleep dataset on top, the results pane below showing an independent samples t-test table with the generated R code in the syntax editor, and the spoken summary in the status bar" width="760">
 </p>
 
 Accessible statistical analysis software for blind and sighted students, built so we can work through the same stats course in the same program.
@@ -39,7 +39,7 @@ Under the hood it is a native wxWidgets interface (via the wxDragon Rust binding
 
 ```mermaid
 flowchart TD
-    subgraph UI [stataccess wxShell - Rust & wxDragon]
+    subgraph UI [RTiculate wxShell - Rust & wxDragon]
         DataGrid[Accessible Data Grid<br/>wx.ListCtrl & UIA Cells]
         Menus[Statistical Menus & Dialogs<br/>Descriptives, t-test, ANOVA]
         Console[Interactive R Console<br/>History & Spoken Results]
@@ -67,7 +67,7 @@ flowchart TD
     WorkerHost -->|Spoken Output Summaries| LiveRegion
 ```
 
-stataccess couples a native wxWidgets frontend with a background worker thread executing R commands, streaming structured HTML tables and live speech feedback into the UI without ever blocking on R.
+RTiculate couples a native wxWidgets frontend with a background worker thread executing R commands, streaming structured HTML tables and live speech feedback into the UI without ever blocking on R.
 
 ## Status and roadmap
 
@@ -75,7 +75,7 @@ v0.1.1 is released: the full analysis, data-management, multi-dataset, and conso
 
 ## Getting started
 
-Windows builds land on the [releases page](https://github.com/Aarushb/stataccess/releases) as a single executable; you need [R](https://cran.r-project.org/) 4.6+ with the `jsonlite` package installed. Building from source needs Rust (MSVC toolchain), CMake and Ninja, and the same R setup; the app finds R through the `STA_RSCRIPT` environment variable, the registry, or your PATH.
+Windows builds land on the [releases page](https://github.com/Aarushb/rticulate/releases) as a single executable; you need [R](https://cran.r-project.org/) 4.6+ with the `jsonlite` package installed. Building from source needs Rust (MSVC toolchain), CMake and Ninja, and the same R setup; the app finds R through the `STA_RSCRIPT` environment variable, the registry, or your PATH.
 
 ```bash
 cargo build --release
@@ -83,7 +83,7 @@ cargo build --release
 
 ## Contributing & Feedback
 
-If stataccess has been useful in your coursework, research, or workflow, consider starring the repository on GitHub so other students, educators, and screen-reader users can find it. If you're in a position to support ongoing development, [GitHub Sponsors](https://github.com/sponsors/Aarushb) helps fund the time and screen-reader/assistive-tech testing needed to keep this tool maintained and free. Bug reports, feature requests, and pull requests are always welcome in [GitHub Issues](https://github.com/Aarushb/stataccess/issues) — if you use a screen reader and something fights you, that is a bug worth filing even if it seems minor.
+If RTiculate has been useful in your coursework, research, or workflow, consider starring the repository on GitHub so other students, educators, and screen-reader users can find it. If you're in a position to support ongoing development, [GitHub Sponsors](https://github.com/sponsors/Aarushb) helps fund the time and screen-reader/assistive-tech testing needed to keep this tool maintained and free. Bug reports, feature requests, and pull requests are always welcome in [GitHub Issues](https://github.com/Aarushb/rticulate/issues) — if you use a screen reader and something fights you, that is a bug worth filing even if it seems minor.
 
 [![Sponsor on GitHub Sponsors](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-5540d6?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Aarushb)
 

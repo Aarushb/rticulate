@@ -1,4 +1,4 @@
-# GUI Framework Evaluation for stataccess (Screen Reader First)
+# GUI Framework Evaluation for RTiculate (Screen Reader First)
 
 Date: 2026-09-29. Researcher: read-only subagent; primary sources fetched live from vendor docs, GitHub APIs/issues, and Chromium/Microsoft documentation. Evidence labels used throughout:
 

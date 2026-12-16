@@ -1,4 +1,4 @@
-# stataccess Technical Specification
+# RTiculate Technical Specification
 
 Status: **ACTIVE**, planning gate passed and M0 bake-off closed 2026-09-30. Final stack: **wxDragon (Rust + wxWidgets 3.3.3), R engine, Prism speech** (owner decision, section 1.1). Implementation underway. Research backing: [`docs/research/`](research/); bake-off evidence: [`spikes/m0/REPORT.md`](../spikes/m0/REPORT.md).
 
@@ -94,7 +94,7 @@ The later-fix plan, in order of preference, recorded so "later" has a shape:
 
 ```
 +------------------------------------------------------------+
-|  stataccess GUI process                                      |
+|  RTiculate GUI process                                      |
 |  (wxDragon/Rust or PySide6/Python, per the M0 bake-off)      |
 |                                                             |
 |  Main window                                                |
@@ -135,9 +135,9 @@ The GUI never writes R code. It sends an analysis id plus typed parameters; the 
 ### 2.2 Repository layout
 
 ```
-stataccess/
+RTiculate/
   docs/               PRD, this spec, research/
-  src/stataccess/
+  src/RTiculate/
     app/              entry point, main window, workspace state
     ui/               main window regions, dialogs, DialogBuilder,
                       keyboard map, shortcut reference dialog
