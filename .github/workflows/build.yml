@@ -1,0 +1,86 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # The engine crate is pure Rust: it builds and tests with no native
+  # dependencies on either platform.
+  engine:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test the engine
+        run: cargo test -p engine
+
+  # The full workspace on Windows: wxdragon vendors wxWidgets and its
+  # build script compiles the C++ in optimized mode, exactly like a
+  # from-source machine build. The cargo tests use the mock worker, so
+  # R is not needed here.
+  windows-full:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install libclang for bindgen
+        run: choco install llvm -y
+      - name: Locate build tools and export environment
+        shell: pwsh
+        run: |
+          $ninja = Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio" -Recurse -Filter ninja.exe -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+          $clDir = Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio" -Recurse -Filter cl.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match "Hostx64\x64$" } |
+            Select-Object -First 1 -ExpandProperty DirectoryName
+          $cmakeBin = Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio" -Recurse -Filter cmake.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match "CMake\bin$" } |
+            Select-Object -First 1 -ExpandProperty DirectoryName
+          "PATH=$ninja;$cmakeBin;$clDir;$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build the workspace
+        run: cargo build --workspace
+      - name: Test the workspace
+        run: cargo test --workspace
+
+  # The release exe, packaged as a portable zip and attached to the
+  # release on tag pushes (create the release first; this uploads into
+  # it). The first run needs R 4.6+ with jsonlite, which no CI can
+  # verify for the user's machine, so the zip's note says so.
+  release-windows:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install libclang for bindgen
+        run: choco install llvm -y
+      - name: Locate build tools and export environment
+        shell: pwsh
+        run: |
+          $ninja = Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio" -Recurse -Filter ninja.exe -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+          $clDir = Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio" -Recurse -Filter cl.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match "Hostx64\x64$" } |
+            Select-Object -First 1 -ExpandProperty DirectoryName
+          $cmakeBin = Get-ChildItem "C:\Program Files (x86)\Microsoft Visual Studio" -Recurse -Filter cmake.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match "CMake\bin$" } |
+            Select-Object -First 1 -ExpandProperty DirectoryName
+          "PATH=$ninja;$cmakeBin;$clDir;$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build and package the portable zip
+        run: python scripts/package.py
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" target/dist/*.zip --clobber
