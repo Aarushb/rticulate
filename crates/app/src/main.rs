@@ -622,15 +622,16 @@ fn main() {
                             nb_for_views.set_selection(2);
                             console_for_views.set_focus();
                         }
+                        // Results and syntax are not notebook pages; they
+                        // sit beside it, so selecting a page here would be
+                        // out of range (the debug assert that fired).
                         "4" => {
-                            nb_for_views.set_selection(3);
                             wv_for_views.set_focus();
                             wv_for_views.run_script(
                                 "document.getElementById('results-top').focus();",
                             );
                         }
                         "5" => {
-                            nb_for_views.set_selection(4);
                             editor_for_views.set_focus();
                         }
                         _ => {}
