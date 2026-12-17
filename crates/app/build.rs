@@ -1,3 +1,8 @@
+// Copyright (c) 2026 Aarush Bhat
+// SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
 //! Windows resource embedding: app icon plus a manifest enabling Common
 //! Controls v6 (themed widgets), PerMonitorV2 DPI awareness, and UTF-8 as
 //! the process code page, per the wxDragon packaging requirements. The

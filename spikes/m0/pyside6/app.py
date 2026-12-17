@@ -1,3 +1,8 @@
+# Copyright (c) 2026 Aarush Bhat
+# SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """M0 bake-off prototype: PySide6.
 
 The full M0 checklist in one window: an editable 100,000-row grid with

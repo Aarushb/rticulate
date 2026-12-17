@@ -1,3 +1,8 @@
+// Copyright (c) 2026 Aarush Bhat
+// SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
 //! Engine integration tests against the scripted mock worker. These prove
 //! the client, codec, and supervisor behave correctly on the wire without
 //! needing R installed. The real R worker gets its own golden-file tests
