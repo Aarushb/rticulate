@@ -1,3 +1,8 @@
+# Copyright (c) 2026 Aarush Bhat
+# SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """End-to-end drive of the real stataccess app.
 
 Launches the binary, opens the sleep CSV through the actual File dialog,
