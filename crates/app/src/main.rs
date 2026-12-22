@@ -36,6 +36,7 @@ const ID_SORT: i32 = 3006;
 const ID_FILTER: i32 = 3007;
 const ID_COMPUTE: i32 = 3008;
 const ID_NEXT_PAGE: i32 = 3009;
+const ID_EXPORT: i32 = 3030;
 const ID_PLOT_HIST: i32 = 3027;
 const ID_PLOT_BOX: i32 = 3028;
 const ID_PLOT_BAR: i32 = 3029;
@@ -739,6 +740,7 @@ fn main() {
         let file_menu = Menu::builder()
             .append_item(ID_OPEN, "&Open data...\tCtrl+O", "Open a CSV, Excel, or SPSS data file")
             .append_item(ID_SAVE, "&Save\tCtrl+S", "Save the active dataset back to the file it was opened from")
+            .append_item(ID_EXPORT, "&Export dataset as...\tCtrl+E", "Write the active dataset to a new CSV, Excel, or SPSS file")
             .append_separator()
             .append_item(ID_EXIT, "E&xit\tAlt+F4", "Exit the application")
             .build();
@@ -897,6 +899,24 @@ fn main() {
                     return;
                 }
                 state_open.host.send(Cmd::SaveDataset);
+            }
+            ID_EXPORT => {
+                // Same writer as Save; the only difference is the path
+                // comes from a save dialog, so the format follows it.
+                let have = state_open.dataset.lock().ok().and_then(|g| g.clone()).is_some();
+                if !have {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                }
+                let dialog = FileDialog::builder(&frame)
+                    .with_message("Export the active dataset as")
+                    .with_wildcard("Data files (*.csv;*.xlsx;*.sav)|*.csv;*.xlsx;*.sav")
+                    .with_style(FileDialogStyle::Save | FileDialogStyle::OverwritePrompt)
+                    .build();
+                if dialog.show_modal() == 5100 && dialog.get_path().is_some() {
+                    let path = PathBuf::from(dialog.get_path().unwrap());
+                    state_open.host.send(Cmd::ExportDataset { path });
+                }
             }
             ID_TTEST => {
                 let info = state_open.dataset.lock().ok().and_then(|g| g.clone());
@@ -2247,6 +2267,7 @@ fn main() {
                     "RTiculate keyboard shortcuts\n\n\
                      Ctrl+O  Open a data file (CSV, Excel, SPSS)\n\
                      Ctrl+S  Save the active dataset to its file\n\
+                     Ctrl+E  Export the active dataset to a new file\n\
                      Ctrl+T  Independent samples t-test dialog\n\
                      Ctrl+R  Jump to results (output pane)\n\
                      Ctrl+Tab  Next page (Data / Variables)\n\

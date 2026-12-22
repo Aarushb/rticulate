@@ -121,6 +121,11 @@ pub enum Cmd {
     },
     /// Write the active dataset's session copy back to its original file.
     SaveDataset,
+    /// Write the active dataset to a brand-new path chosen by the user
+    /// (format follows the extension).
+    ExportDataset {
+        path: PathBuf,
+    },
     RunPlot {
         kind: PlotKind,
         var: String,
@@ -378,6 +383,52 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                         id: *id,
                         info: info.clone(),
                     });
+                }
+            }
+            Cmd::ExportDataset { path } => {
+                let target = match datasets.get(active) {
+                    Some((id, _)) if active < originals.len() => {
+                        Some((*id, originals[active].clone()))
+                    }
+                    _ => None,
+                };
+                let Some((handle, _)) = target else {
+                    push(
+                        &sink,
+                        UiEvent::AnalysisFailed(
+                            "Export failed: no dataset is loaded.".into(),
+                        ),
+                    );
+                    continue;
+                };
+                let resp = sup.request(engine::protocol::Request::Save {
+                    dataset: handle,
+                    path: path.to_string_lossy().into_owned(),
+                });
+                match resp {
+                    Ok(r) => match r.status {
+                        engine::protocol::ResponseStatus::Done { .. } => {
+                            let name = path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| path.to_string_lossy().into_owned());
+                            push(&sink, UiEvent::Saved { name });
+                        }
+                        engine::protocol::ResponseStatus::Error { error } => {
+                            push(
+                                &sink,
+                                UiEvent::AnalysisFailed(format!(
+                                    "Export failed: {}",
+                                    error.message
+                                )),
+                            );
+                        }
+                        other => push(
+                            &sink,
+                            UiEvent::AnalysisFailed(format!("unexpected reply: {other:?}")),
+                        ),
+                    },
+                    Err(e) => push(&sink, UiEvent::AnalysisFailed(format!("Export failed: {e}"))),
                 }
             }
             Cmd::SaveDataset => {
