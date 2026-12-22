@@ -2274,6 +2274,10 @@ fn main() {
                         ));
                         frame.set_status_text(&summary, 0);
                     }
+                    UiEvent::Saved { name } => {
+                        say(&format!("Saved {name}."));
+                        frame.set_status_text(&format!("Saved {name}."), 0);
+                    }
                 }
             }
         });

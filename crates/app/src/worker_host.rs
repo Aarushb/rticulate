@@ -40,6 +40,8 @@ pub enum UiEvent {
         syntax: String,
         dataset: DatasetInfo,
     },
+    /// The active session copy was written back to its original file.
+    Saved { name: String },
 }
 
 /// The data-management transforms (M2): each maps to one worker op that
@@ -117,6 +119,8 @@ pub enum Cmd {
     SwitchDataset {
         index: usize,
     },
+    /// Write the active dataset's session copy back to its original file.
+    SaveDataset,
 }
 
 pub struct EngineHost {
@@ -156,6 +160,69 @@ impl EngineHost {
     }
 }
 
+/// Session copies: the engine only ever sees files inside a per-run
+/// folder. Transforms mutate the copy, and Save writes it back to the
+/// original, so opening a file never risks the user's data.
+mod session {
+    use std::path::{Path, PathBuf};
+    use std::sync::OnceLock;
+
+    /// Stable per-run identifier so every load in one app run shares a
+    /// folder, while different runs never mix.
+    fn run_id() -> &'static String {
+        static RUN_ID: OnceLock<String> = OnceLock::new();
+        RUN_ID.get_or_init(|| {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            format!("run-{secs}")
+        })
+    }
+
+    pub fn root() -> PathBuf {
+        let base = std::env::var("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir());
+        base.join("RTiculate").join("sessions").join(run_id())
+    }
+
+    /// Copy `original` into `dir` under a sequence-prefixed name so two
+    /// files with the same name never fight over one session copy.
+    pub fn copy_into(original: &Path, dir: &Path, seq: usize) -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(dir)?;
+        let file_name = original
+            .file_name()
+            .map(|n| n.to_os_string())
+            .unwrap_or_else(|| "data".into());
+        let copy = dir.join(format!("{seq:03} - {}", file_name.to_string_lossy()));
+        std::fs::copy(original, &copy)?;
+        Ok(copy)
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    #[test]
+    fn copies_file_with_sequenced_unique_names() {
+        let dir = std::env::temp_dir().join(format!("rticulate-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let a = dir.join("orig.csv");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&a, "x\n1\n").unwrap();
+        let first = super::session::copy_into(&a, &dir, 1).unwrap();
+        let second = super::session::copy_into(&a, &dir, 2).unwrap();
+        assert_ne!(first, second, "same-name loads must get distinct copies");
+        assert!(first.to_string_lossy().ends_with("001 - orig.csv"));
+        assert_eq!(
+            std::fs::read_to_string(&first).unwrap(),
+            "x\n1\n",
+            "copy must match the original"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<UiEvent>>>) {
     let push = |sink: &Arc<Mutex<Vec<UiEvent>>>, ev: UiEvent| {
         if let Ok(mut q) = sink.lock() {
@@ -177,13 +244,32 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
     }
 
     let mut datasets: Vec<(u64, DatasetInfo)> = Vec::new();
+    // The user-facing file behind each session copy; Save writes back to it.
+    let mut originals: Vec<PathBuf> = Vec::new();
     let mut active: usize = 0;
 
     while let Ok(cmd) = cmd_rx.recv() {
         match cmd {
-            Cmd::LoadData(path) => {
+            Cmd::LoadData(original) => {
+                let copy = match session::copy_into(
+                    &original,
+                    &session::root(),
+                    originals.len() + 1,
+                ) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        push(
+                            &sink,
+                            UiEvent::LoadFailed(format!(
+                                "Could not create a session copy of {}: {e}",
+                                original.display()
+                            )),
+                        );
+                        continue;
+                    }
+                };
                 match sup.request(engine::protocol::Request::LoadData {
-                    path: path.to_string_lossy().into_owned(),
+                    path: copy.to_string_lossy().into_owned(),
                     meta_path: None,
                 }) {
                     Ok(resp) => match resp.status {
@@ -192,6 +278,7 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                             let id = handle.parse::<u64>().unwrap_or(datasets.len() as u64 + 1);
                             active = datasets.len();
                             datasets.push((id, dataset.clone()));
+                            originals.push(original);
                             push(&sink, UiEvent::DatasetLoaded(dataset));
                         }
                         engine::protocol::ResponseStatus::Error { error } => {
@@ -268,6 +355,49 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                         id: *id,
                         info: info.clone(),
                     });
+                }
+            }
+            Cmd::SaveDataset => {
+                let target = match datasets.get(active) {
+                    Some((id, _)) if active < originals.len() => {
+                        Some((*id, originals[active].clone()))
+                    }
+                    _ => None,
+                };
+                let Some((handle, original)) = target else {
+                    push(
+                        &sink,
+                        UiEvent::AnalysisFailed(
+                            "Save failed: no dataset is loaded.".into(),
+                        ),
+                    );
+                    continue;
+                };
+                let resp = sup.request(engine::protocol::Request::Save {
+                    dataset: handle,
+                    path: original.to_string_lossy().into_owned(),
+                });
+                match resp {
+                    Ok(r) => match r.status {
+                        engine::protocol::ResponseStatus::Done { .. } => {
+                            let name = original
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| original.to_string_lossy().into_owned());
+                            push(&sink, UiEvent::Saved { name });
+                        }
+                        engine::protocol::ResponseStatus::Error { error } => {
+                            push(
+                                &sink,
+                                UiEvent::AnalysisFailed(format!("Save failed: {}", error.message)),
+                            );
+                        }
+                        other => push(
+                            &sink,
+                            UiEvent::AnalysisFailed(format!("unexpected reply: {other:?}")),
+                        ),
+                    },
+                    Err(e) => push(&sink, UiEvent::AnalysisFailed(format!("Save failed: {e}"))),
                 }
             }
             Cmd::ConsoleEval { code } => {
