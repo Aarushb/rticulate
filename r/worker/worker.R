@@ -381,6 +381,15 @@ handle_eval <- function(id, req) {
 
 # --- analyses (the registry grows as milestones land) ----------------------
 
+# PNG for a plot: saved next to the dataset's session copy so the GUI
+# can embed it into the results HTML.
+.plot_png <- function(dataset, var, label) {
+  base <- .worker$paths[[as.character(dataset)]]
+  dir <- dirname(base)
+  file.path(dir, paste0(tools::file_path_sans_ext(basename(base)),
+                        "-", var, "-", label, ".png"))
+}
+
 .registry <- list(
   anova.oneway = function(id, req) {
     df <- .worker$datasets[[as.character(req$dataset)]]
@@ -906,6 +915,180 @@ handle_eval <- function(id, req) {
            title = "Independent Samples T-Test",
            columns = columns, rows = rows)),
       spoken_summary = summary))
+  },
+
+  # --- graphs: data-first plots --------------------------------------------
+
+  plot.histogram = function(id, req) {
+    df <- .worker$datasets[[as.character(req$dataset)]]
+    if (is.null(df)) {
+      return(.werr(id, "E_NO_DATASET", "No dataset loaded with that handle."))
+    }
+    var <- req$params$var
+    if (is.null(var) || !var %in% names(df)) {
+      return(.werr(id, "E_VAR_NOT_FOUND",
+                   "The histogram variable must be a column of the dataset."))
+    }
+    if (!is.numeric(df[[var]])) {
+      return(.werr(id, "E_PLOT_NOT_NUMERIC",
+                   paste0("Histograms need a numeric column; ", var,
+                          " is ", class(df[[var]])[1], ".")))
+    }
+    x <- df[[var]][!is.na(df[[var]])]
+    h <- graphics::hist(x, plot = FALSE)
+    png_path <- .plot_png(req$dataset, var, "histogram")
+    grDevices::png(png_path, width = 900, height = 600, res = 120)
+    graphics::hist(x, col = "#4a7ebb",
+                   main = paste("Histogram of", var), xlab = var)
+    grDevices::dev.off()
+    bins <- lapply(seq_along(h$counts), function(i) {
+      list(h$breaks[i], h$breaks[i + 1], unname(h$counts[i]))
+    })
+    tallest <- which.max(h$counts)
+    summary <- sprintf(
+      paste0("Histogram of %s: %d values in %d bins; the tallest bin ",
+             "covers %g to %g with %d values."),
+      var, length(x), length(h$counts),
+      h$breaks[tallest], h$breaks[tallest + 1], h$counts[tallest])
+    plot_call <- as.call(list(
+      as.name("hist"),
+      as.call(list(as.name("$"), as.name("df"), as.name(var))),
+      xlab = var))
+    .wout(list(id = id, status = "done",
+               syntax = paste(deparse(plot_call, width.cutoff = 500L),
+                              collapse = " "),
+               results = list(
+                 list(kind = "table",
+                      title = paste("Histogram bins:", var),
+                      columns = list(
+                        list(name = "from", label = "Bin from",
+                             type = "numeric"),
+                        list(name = "to", label = "Bin to",
+                             type = "numeric"),
+                        list(name = "count", label = "Count",
+                             type = "integer")),
+                      rows = bins),
+                 list(kind = "plot", title = paste("Histogram of", var),
+                      format = "png", path = png_path,
+                      description = list(summary = summary)),
+                 list(kind = "note", level = "info",
+                      text = paste0("Image saved to ", png_path))),
+               spoken_summary = summary))
+  },
+
+  plot.boxplot = function(id, req) {
+    df <- .worker$datasets[[as.character(req$dataset)]]
+    if (is.null(df)) {
+      return(.werr(id, "E_NO_DATASET", "No dataset loaded with that handle."))
+    }
+    var <- req$params$var
+    if (is.null(var) || !var %in% names(df)) {
+      return(.werr(id, "E_VAR_NOT_FOUND",
+                   "The boxplot variable must be a column of the dataset."))
+    }
+    if (!is.numeric(df[[var]])) {
+      return(.werr(id, "E_PLOT_NOT_NUMERIC",
+                   paste0("Boxplots need a numeric column; ", var,
+                          " is ", class(df[[var]])[1], ".")))
+    }
+    x <- df[[var]][!is.na(df[[var]])]
+    bx <- graphics::boxplot(x, plot = FALSE)
+    stats <- bx$stats[, 1]
+    labels <- c("Lower whisker", "Lower hinge (Q1)", "Median",
+                "Upper hinge (Q3)", "Upper whisker")
+    rows <- lapply(seq_along(stats), function(i) {
+      list(labels[i], unname(stats[i]))
+    })
+    png_path <- .plot_png(req$dataset, var, "boxplot")
+    grDevices::png(png_path, width = 900, height = 600, res = 120)
+    graphics::boxplot(x, horizontal = TRUE,
+                      main = paste("Boxplot of", var), xlab = var)
+    grDevices::dev.off()
+    outlier_text <- if (length(bx$out) == 0) {
+      "no outliers"
+    } else {
+      paste0(length(bx$out), " outlier(s): ",
+             paste(round(bx$out, 3), collapse = ", "))
+    }
+    summary <- sprintf("Boxplot of %s: median %g, range %g to %g, %s.",
+                       var, stats[3], stats[1], stats[5], outlier_text)
+    plot_call <- as.call(list(
+      as.name("boxplot"),
+      as.call(list(as.name("$"), as.name("df"), as.name(var))),
+      horizontal = TRUE,
+      xlab = var))
+    .wout(list(id = id, status = "done",
+               syntax = paste(deparse(plot_call, width.cutoff = 500L),
+                              collapse = " "),
+               results = list(
+                 list(kind = "table",
+                      title = paste("Boxplot summary:", var),
+                      columns = list(
+                        list(name = "statistic", label = "Statistic",
+                             type = "string"),
+                        list(name = "value", label = "Value",
+                             type = "numeric")),
+                      rows = rows),
+                 list(kind = "plot", title = paste("Boxplot of", var),
+                      format = "png", path = png_path,
+                      description = list(summary = summary)),
+                 list(kind = "note", level = "info",
+                      text = paste0("Image saved to ", png_path))),
+               spoken_summary = summary))
+  },
+
+  plot.barplot = function(id, req) {
+    df <- .worker$datasets[[as.character(req$dataset)]]
+    if (is.null(df)) {
+      return(.werr(id, "E_NO_DATASET", "No dataset loaded with that handle."))
+    }
+    var <- req$params$var
+    if (is.null(var) || !var %in% names(df)) {
+      return(.werr(id, "E_VAR_NOT_FOUND",
+                   "The bar plot variable must be a column of the dataset."))
+    }
+    counts <- table(df[[var]])
+    if (length(counts) == 0) {
+      return(.werr(id, "E_PLOT_EMPTY",
+                   paste0("The column ", var, " has no values to plot.")))
+    }
+    png_path <- .plot_png(req$dataset, var, "barplot")
+    grDevices::png(png_path, width = 900, height = 600, res = 120)
+    graphics::barplot(counts, col = "#4a7ebb",
+                      main = paste("Bar plot of", var),
+                      xlab = var, ylab = "Count")
+    grDevices::dev.off()
+    cat_names <- names(counts)
+    rows <- lapply(seq_along(counts), function(i) {
+      list(cat_names[i], unname(counts[i]))
+    })
+    top <- which.max(counts)
+    summary <- sprintf(
+      paste0("Bar plot of %s: %d categories; most frequent %s with %d ",
+             "values."),
+      var, length(counts), cat_names[top], counts[top])
+    plot_call <- as.call(list(
+      as.name("barplot"),
+      as.call(list(as.name("table"),
+                   as.call(list(as.name("$"), as.name("df"), as.name(var)))))))
+    .wout(list(id = id, status = "done",
+               syntax = paste(deparse(plot_call, width.cutoff = 500L),
+                              collapse = " "),
+               results = list(
+                 list(kind = "table",
+                      title = paste("Counts:", var),
+                      columns = list(
+                        list(name = "category", label = "Category",
+                             type = "string"),
+                        list(name = "count", label = "Count",
+                             type = "integer")),
+                      rows = rows),
+                 list(kind = "plot", title = paste("Bar plot of", var),
+                      format = "png", path = png_path,
+                      description = list(summary = summary)),
+                 list(kind = "note", level = "info",
+                      text = paste0("Image saved to ", png_path))),
+               spoken_summary = summary))
   }
 )
 

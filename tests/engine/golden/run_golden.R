@@ -93,6 +93,9 @@ requests <- c(
   paste0('{"op":"load_data","id":67,"path":',
          jsonlite::toJSON(saved_sav, auto_unbox = TRUE), "}"),
   '{"op":"eval","id":68,"code":"nrow(df)","dataset":6}',
+  '{"op":"analyze","id":69,"analysis":"plot.histogram","dataset":1,"params":{"var":"delta"}}',
+  '{"op":"analyze","id":70,"analysis":"plot.boxplot","dataset":1,"params":{"var":"delta"}}',
+  '{"op":"analyze","id":71,"analysis":"plot.barplot","dataset":1,"params":{"var":"group"}}',
   '{"op":"shutdown"}'
 )
 
@@ -443,6 +446,63 @@ for (pair in list(c(64, 65), c(67, 68))) {
                 evaled$output %||% "NULL"))
   }
 }
+
+# graphs: data-first plots on the edited dataset (delta is numeric; group
+# is a single 11 category after the filter and recode above)
+hist_resp <- by_id(69)
+if (is.null(hist_resp) || !identical(hist_resp$status, "done")) {
+  fail("histogram plot did not complete")
+}
+if (!grepl("hist\\(df\\$delta", hist_resp$syntax %||% "")) {
+  fail(paste0("histogram syntax wrong: ", hist_resp$syntax %||% "NULL"))
+}
+bins_rows <- NULL
+hist_png <- NULL
+for (blk in hist_resp$results) {
+  if (identical(blk$kind, "table")) bins_rows <- blk$rows
+  if (identical(blk$kind, "note")) hist_png <- sub("^Image saved to ", "", blk$text)
+}
+if (is.null(bins_rows) || length(bins_rows) < 2) fail("histogram has no bins")
+if (is.null(hist_png) || !file.exists(hist_png)) fail("histogram png missing")
+total <- sum(sapply(bins_rows, function(r) as.numeric(r[[3]])))
+if (!identical(total, 10)) fail(paste0("histogram bins do not sum to 10: ", total))
+
+box_resp <- by_id(70)
+if (is.null(box_resp) || !identical(box_resp$status, "done")) {
+  fail("boxplot plot did not complete")
+}
+box_rows <- NULL
+box_png <- NULL
+for (blk in box_resp$results) {
+  if (identical(blk$kind, "table")) box_rows <- blk$rows
+  if (identical(blk$kind, "note")) box_png <- sub("^Image saved to ", "", blk$text)
+}
+if (is.null(box_rows) || length(box_rows) != 5) fail("boxplot summary needs 5 rows")
+expected <- c(0, 0.2, 1.0, 2.0, 3.7)   # fivenum of the kept |extra| values
+for (i in seq_along(expected)) {
+  got <- as.numeric(box_rows[[i]][[2]])
+  if (abs(got - expected[i]) > 1e-4) {
+    fail(sprintf("boxplot %s: got %.4g, expected %.4g",
+                 box_rows[[i]][[1]], got, expected[i]))
+  }
+}
+if (is.null(box_png) || !file.exists(box_png)) fail("boxplot png missing")
+
+bar_resp <- by_id(71)
+if (is.null(bar_resp) || !identical(bar_resp$status, "done")) {
+  fail("bar plot did not complete")
+}
+bar_rows <- NULL
+bar_png <- NULL
+for (blk in bar_resp$results) {
+  if (identical(blk$kind, "table")) bar_rows <- blk$rows
+  if (identical(blk$kind, "note")) bar_png <- sub("^Image saved to ", "", blk$text)
+}
+if (is.null(bar_rows) || length(bar_rows) != 1) fail("bar plot should have 1 category")
+if (!identical(bar_rows[[1]][[1]], "11") || !identical(bar_rows[[1]][[2]], 10L)) {
+  fail("bar plot counts wrong")
+}
+if (is.null(bar_png) || !file.exists(bar_png)) fail("bar plot png missing")
 
 cat("GOLDEN TESTS PASSED:", length(parsed),
     "responses verified against canonical sleep-data values and transform semantics\n")
