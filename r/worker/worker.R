@@ -911,6 +911,40 @@ handle_eval <- function(id, req) {
 
 `%||%` <- function(a, b) if (is.null(a)) b else a
 
+# --- save (write a loaded dataset back out to a path) -----------------------
+
+handle_save <- function(id, req) {
+  handle <- as.character(req$dataset)
+  df <- .worker$datasets[[handle]]
+  if (is.null(df)) {
+    return(.werr(id, "E_NO_DATASET",
+                 paste0("No dataset with handle ", handle, " is loaded.")))
+  }
+  path <- req$path
+  ext <- tolower(tools::file_ext(path))
+  err <- tryCatch({
+    if (ext == "xlsx") {
+      if (!requireNamespace("writexl", quietly = TRUE)) {
+        stop("The writexl package is required for Excel files.", call. = FALSE)
+      }
+      writexl::write_xlsx(df, path)
+    } else if (ext == "sav") {
+      if (!requireNamespace("haven", quietly = TRUE)) {
+        stop("The haven package is required for SPSS files.", call. = FALSE)
+      }
+      haven::write_sav(df, path)
+    } else {
+      utils::write.csv(df, path, row.names = FALSE, na = "")
+    }
+    NULL
+  }, error = function(e) e)
+  if (inherits(err, "error")) {
+    return(.werr(id, "E_SAVE_FAILED", conditionMessage(err)))
+  }
+  .wout(list(id = id, status = "done", syntax = "", results = list(),
+             spoken_summary = paste0("Saved ", basename(path), ".")))
+}
+
 # --- dispatch loop ----------------------------------------------------------
 
 handle_line <- function(line) {
@@ -926,6 +960,7 @@ handle_line <- function(line) {
       capabilities = c("eval", "load_data", names(.registry))))),
     load_data = handle_load_data(id, req),
     eval = handle_eval(id, req),
+    save = handle_save(id, req),
     transform = .handle_transform(id, req),
     analyze = {
       fn <- .registry[[req$analysis]]

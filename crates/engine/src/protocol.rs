@@ -51,6 +51,13 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dataset: Option<DatasetId>,
     },
+    /// Write a loaded dataset back out to a path; the format follows the
+    /// extension (csv, tsv, xlsx, sav).
+    #[serde(rename = "save")]
+    Save {
+        dataset: DatasetId,
+        path: String,
+    },
     #[serde(rename = "cancel")]
     Cancel { target: RequestId },
     #[serde(rename = "shutdown")]

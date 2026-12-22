@@ -73,6 +73,16 @@ fn main() {
                     }
                 })
             }
+            "save" => {
+                let path = v.get("path").and_then(|x| x.as_str()).unwrap_or("");
+                serde_json::json!({
+                    "id": id,
+                    "status": "done",
+                    "syntax": "",
+                    "results": [],
+                    "spoken_summary": format!("[mock] saved {path}")
+                })
+            }
             "analyze" => {
                 let progress = serde_json::json!({
                     "status": "progress", "step": "assumption_checks", "pct": 50.0
