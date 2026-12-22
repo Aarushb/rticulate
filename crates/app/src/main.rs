@@ -37,6 +37,9 @@ const ID_FILTER: i32 = 3007;
 const ID_COMPUTE: i32 = 3008;
 const ID_NEXT_PAGE: i32 = 3009;
 const ID_EXPORT: i32 = 3030;
+const ID_CONSOLE_FIND: i32 = 3031;
+const ID_CONSOLE_LINE: i32 = 3032;
+const ID_CONSOLE_VERBOSITY: i32 = 3033;
 const ID_PLOT_HIST: i32 = 3027;
 const ID_PLOT_BOX: i32 = 3028;
 const ID_PLOT_BAR: i32 = 3029;
@@ -61,6 +64,61 @@ const ID_JUMP_RESULTS: i32 = 3005;
 /// affirmative-id auto-close never fires for it (see ok_cancel_buttons).
 const ID_DIALOG_OK: i32 = 4044;
 
+/// How much of each console result is spoken when it lands. Cycled
+/// from the View menu; session-only, resets on restart.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Verbosity {
+    Off,
+    Line,
+    Output,
+}
+
+impl Verbosity {
+    fn next(&self) -> Self {
+        match self {
+            Verbosity::Off => Verbosity::Line,
+            Verbosity::Line => Verbosity::Output,
+            Verbosity::Output => Verbosity::Off,
+        }
+    }
+
+    fn label(&self) -> &'static str {
+        match self {
+            Verbosity::Off => "off",
+            Verbosity::Line => "first line only",
+            Verbosity::Output => "full output, up to 200 characters",
+        }
+    }
+}
+
+/// Character offset of the first case-insensitive match of `needle` at
+/// or after byte offset `start`, wrapping once; None when absent.
+fn find_offset(haystack: &str, needle: &str, start: usize) -> Option<usize> {
+    let lowered = haystack.to_lowercase();
+    let term = needle.to_lowercase();
+    if term.is_empty() {
+        return None;
+    }
+    let mut from = start.min(lowered.len());
+    while from > 0 && !lowered.is_char_boundary(from) {
+        from -= 1;
+    }
+    let hit = lowered[from..]
+        .find(&term)
+        .map(|i| from + i)
+        .or_else(|| lowered.find(&term));
+    hit
+}
+
+/// wx text positions count UTF-16 units, not bytes.
+fn wx_position(text: &str, byte_index: usize) -> i64 {
+    let mut boundary = byte_index.min(text.len());
+    while boundary > 0 && !text.is_char_boundary(boundary) {
+        boundary -= 1;
+    }
+    text[..boundary].encode_utf16().count() as i64
+}
+
 struct AppState {
     host: EngineHost,
     dataset: Mutex<Option<DatasetInfo>>,
@@ -76,6 +134,8 @@ struct AppState {
     /// after a short delay so it never speaks over the screen reader's
     /// own focus readout of the switch.
     pending_announce: Mutex<Option<(Instant, String)>>,
+    /// Console result verbosity (off / first line / up to 200 chars).
+    console_verbosity: Mutex<Verbosity>,
     /// The live region through which non-focus events are spoken (analysis
     /// lifecycle and results, never anything a native control announces).
     announcer: Mutex<Option<StaticText>>,
@@ -473,6 +533,7 @@ fn main() {
             console_history: Mutex::new(Vec::new()),
             console_hist_pos: Mutex::new(None),
             pending_announce: Mutex::new(None),
+            console_verbosity: Mutex::new(Verbosity::Output),
             announcer: Mutex::new(Some(announcer)),
         });
 
@@ -858,6 +919,22 @@ fn main() {
                 "Jump to newest &result\tCtrl+R",
                 "Move focus to the newest result in the output pane",
             )
+            .append_separator()
+            .append_item(
+                ID_CONSOLE_FIND,
+                "&Find in console output...\tCtrl+F",
+                "Search the console output from the last position",
+            )
+            .append_item(
+                ID_CONSOLE_LINE,
+                "&Go to console line...\tCtrl+G",
+                "Move the console output cursor to a line number",
+            )
+            .append_item(
+                ID_CONSOLE_VERBOSITY,
+                "Console announcement &mode\tCtrl+L",
+                "Cycle how much of each console result is spoken: full, first line, or off",
+            )
             .build();
         let help_menu = Menu::builder()
             .append_item(
@@ -899,6 +976,108 @@ fn main() {
                     return;
                 }
                 state_open.host.send(Cmd::SaveDataset);
+            }
+            ID_CONSOLE_FIND => {
+                // Find only means something when the console page is up;
+                // the output edit is the searched surface.
+                if notebook.selection() != 2 {
+                    frame.set_status_text(
+                        "Find works on the console page (Ctrl+3).",
+                        0,
+                    );
+                    return;
+                }
+                let entry = TextEntryDialog::builder(
+                    &frame,
+                    "Text to find (searches forward from the last position):",
+                    "Find in console output",
+                )
+                .build();
+                if entry.show_modal() != 5100 {
+                    return;
+                }
+                let term = entry.get_value().unwrap_or_default();
+                if term.trim().is_empty() {
+                    return;
+                }
+                let text = console_out.get_value();
+                let start = console_out.get_insertion_point();
+                let start = if start < 0 { 0 } else { start as usize };
+                let found = match find_offset(&text, &term, start) {
+                    Some(pos) => pos,
+                    None => {
+                        speak(&state_open, &format!("Not found: {}", term.trim()));
+                        frame.set_status_text(&format!("Not found: {}", term.trim()), 0);
+                        return;
+                    }
+                };
+                let len = term.encode_utf16().count() as i64;
+                let pos = wx_position(&text, found);
+                console_out.set_selection(pos, pos + len);
+                console_out.set_insertion_point(pos);
+                let line = text[..found].matches('\n').count() + 1;
+                let total = console_out.get_number_of_lines();
+                speak(&state_open, &format!(
+                    "Found on line {line} of {total}. Selection holds the match."
+                ));
+            }
+            ID_CONSOLE_LINE => {
+                if notebook.selection() != 2 {
+                    frame.set_status_text(
+                        "Go to line works on the console page (Ctrl+3).",
+                        0,
+                    );
+                    return;
+                }
+                let entry = TextEntryDialog::builder(
+                    &frame,
+                    "Line number to jump to:",
+                    "Go to console line",
+                )
+                .build();
+                if entry.show_modal() != 5100 {
+                    return;
+                }
+                let wanted = entry
+                    .get_value()
+                    .unwrap_or_default()
+                    .trim()
+                    .parse::<i64>();
+                let wanted = match wanted {
+                    Ok(n) if n >= 1 => n,
+                    _ => {
+                        speak(&state_open, "Go to line needs a positive line number.");
+                        return;
+                    }
+                };
+                let lines_total = console_out.get_number_of_lines();
+                if lines_total == 0 {
+                    speak(&state_open, "The console output is empty.");
+                    return;
+                }
+                let target = wanted.min(lines_total as i64) - 1;
+                let pos = console_out.xy_to_position(0, target);
+                console_out.set_insertion_point(pos);
+                console_out.set_selection(pos, pos);
+                speak(&state_open, &format!(
+                    "Line {} of {}. {}",
+                    target + 1,
+                    lines_total,
+                    console_out.get_line_text(target)
+                ));
+            }
+            ID_CONSOLE_VERBOSITY => {
+                let next = {
+                    let current = state_open.console_verbosity.lock().ok().map(|g| *g);
+                    match current {
+                        Some(v) => v.next(),
+                        None => Verbosity::Output,
+                    }
+                };
+                if let Ok(mut slot) = state_open.console_verbosity.lock() {
+                    *slot = next;
+                }
+                speak(&state_open, &format!("Console announcements: {}.", next.label()));
             }
             ID_EXPORT => {
                 // Same writer as Save; the only difference is the path
@@ -2268,6 +2447,9 @@ fn main() {
                      Ctrl+O  Open a data file (CSV, Excel, SPSS)\n\
                      Ctrl+S  Save the active dataset to its file\n\
                      Ctrl+E  Export the active dataset to a new file\n\
+                     Ctrl+F  Find in the console output\n\
+                     Ctrl+G  Go to a console output line\n\
+                     Ctrl+L  Cycle console announcement mode\n\
                      Ctrl+T  Independent samples t-test dialog\n\
                      Ctrl+R  Jump to results (output pane)\n\
                      Ctrl+Tab  Next page (Data / Variables)\n\
@@ -2452,9 +2634,20 @@ fn main() {
                             &format!("Console: {}", output),
                             0,
                         );
-                        // Speak the result itself - no "Console:" prefix
-                        // (focus is already there) and no R element index
-                        // ("[1] "); the raw output keeps both.
+                        // Verbosity (View > Console announcement mode)
+                        // decides how much of the result is spoken; the
+                        // text output always keeps everything.
+                        let verbosity = state_pump
+                            .console_verbosity
+                            .lock()
+                            .ok()
+                            .map(|g| *g)
+                            .unwrap_or(Verbosity::Output);
+                        let output = if verbosity == Verbosity::Line {
+                            output.lines().next().unwrap_or_default().to_string()
+                        } else {
+                            output
+                        };
                         let one_line: String =
                             output.split_whitespace().collect::<Vec<_>>().join(" ");
                         let mut spoken = one_line.as_str();
@@ -2466,7 +2659,9 @@ fn main() {
                                 _ => break,
                             }
                         }
-                        if spoken.is_empty() {
+                        if verbosity == Verbosity::Off {
+                            // Status only: the user chose silence.
+                        } else if spoken.is_empty() {
                             say("No output.");
                         } else {
                             let head: String = spoken.chars().take(200).collect();
@@ -2697,6 +2892,40 @@ mod tests {
 }
 
 #[cfg(test)]
+mod find_tests {
+    use super::{find_offset, wx_position};
+
+    #[test]
+    fn finds_case_insensitive_and_wraps() {
+        let text = "alpha Beta gamma Beta";
+        assert_eq!(find_offset(text, "beta", 0), Some(6));
+        // Cursors sit at match ends, so 11 finds the next occurrence.
+        assert_eq!(find_offset(text, "beta", 11), Some(17));
+        // Past the last match: wraps to the first.
+        assert_eq!(find_offset(text, "beta", 21), Some(6));
+        assert_eq!(find_offset(text, "missing", 0), None);
+        assert_eq!(find_offset(text, "", 0), None);
+    }
+
+    #[test]
+    fn respects_char_boundaries() {
+        let text = "h\u{e9}llo w\u{e9}orld marker";
+        let start_inside_accent = 4;
+        assert_eq!(
+            find_offset(text, "marker", start_inside_accent),
+            Some(text.find("marker").unwrap())
+        );
+    }
+
+    #[test]
+    fn wx_positions_count_utf16_units() {
+        // a (1) + emoji (2) + b (1) + space (1) + "marker" (6) = 11.
+        let text = "a\u{1F600}b marker";
+        assert_eq!(wx_position(text, 0), 0);
+        assert_eq!(wx_position(text, text.len()), 11);
+    }
+}
+
 mod base64_tests {
     use super::base64_encode;
 
