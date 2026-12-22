@@ -28,6 +28,7 @@ use wxdragon::widgets::{CheckListBox, ListCtrl, WebView, WebViewBackend};
 use worker_host::{Cmd, EngineHost, TransformKind, UiEvent};
 
 const ID_OPEN: i32 = 3001;
+const ID_SAVE: i32 = 3026;
 const ID_EXIT: i32 = 3002;
 const ID_TTEST: i32 = 3003;
 const ID_SHORTCUTS: i32 = 3004;
@@ -674,6 +675,7 @@ fn main() {
         // --- Menus ------------------------------------------------------
         let file_menu = Menu::builder()
             .append_item(ID_OPEN, "&Open data...\tCtrl+O", "Open a CSV, Excel, or SPSS data file")
+            .append_item(ID_SAVE, "&Save\tCtrl+S", "Save the active dataset back to the file it was opened from")
             .append_separator()
             .append_item(ID_EXIT, "E&xit\tAlt+F4", "Exit the application")
             .build();
@@ -814,11 +816,18 @@ fn main() {
                     .build();
                 if dialog.show_modal() == 5100 && dialog.get_path().is_some() {
                     let path = dialog.get_path().unwrap();
-                    if let Ok(mut csv_path) = state_open.csv_path.lock() {
-                        *csv_path = Some(PathBuf::from(&path));
-                    }
                     state_open.host.send(Cmd::LoadData(PathBuf::from(&path)));
                 }
+            }
+            ID_SAVE => {
+                // The engine works on session copies; this is the one
+                // moment the user's original file gets written.
+                let have = state_open.dataset.lock().ok().and_then(|g| g.clone()).is_some();
+                if !have {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                }
+                state_open.host.send(Cmd::SaveDataset);
             }
             ID_TTEST => {
                 let info = state_open.dataset.lock().ok().and_then(|g| g.clone());
@@ -1999,6 +2008,7 @@ fn main() {
                 text.set_value(
                     "RTiculate keyboard shortcuts\n\n\
                      Ctrl+O  Open a data file (CSV, Excel, SPSS)\n\
+                     Ctrl+S  Save the active dataset to its file\n\
                      Ctrl+T  Independent samples t-test dialog\n\
                      Ctrl+R  Jump to results (output pane)\n\
                      Ctrl+Tab  Next page (Data / Variables)\n\
@@ -2032,6 +2042,9 @@ fn main() {
 
         // --- Engine event pump (timer -> UI thread) ---------------------
         let state_pump = Arc::clone(&state);
+        // True until the first load announces how saving works; the
+        // session-copy model is invisible otherwise.
+        let save_hint_pending = Arc::new(Mutex::new(true));
         let timer = Timer::new(&frame);
         timer.on_tick(move |_| {
             let events: Vec<UiEvent> = if let Ok(mut q) = state_pump.host.events.lock() {
@@ -2086,6 +2099,11 @@ fn main() {
                             "Loaded {}: {} rows, {} variables.",
                             name, info.n_rows, info.n_vars
                         ));
+                        // The session-copy model is new and invisible; say
+                        // how saving works once, on the first load.
+                        if save_hint_pending.lock().ok().map(|mut h| std::mem::take(&mut *h)).unwrap_or(false) {
+                            say("Changes are kept in a working copy. Control S saves to the original file.");
+                        }
                         frame.set_status_text(
                             &format!("Loaded {}: {} rows, {} variables.",
                                      name, info.n_rows, info.n_vars),
