@@ -48,6 +48,12 @@ haven::write_sav(
                        2, 2, 2, 2, 2, 2, 2, 2, 2, 2)),
   sav_file)
 
+# Save round-trip targets: the save op overwrites these placeholders, and
+# the reloads must see the edited dataset (10 rows, 3 vars).
+saved_xlsx <- file.path(tempdir(), "rticulate_saved.xlsx")
+saved_sav <- file.path(tempdir(), "rticulate_saved.sav")
+file.create(saved_xlsx, saved_sav)
+
 requests <- c(
   '{"op":"init","v":1}',
   paste0('{"op":"load_data","id":1,"path":',
@@ -77,6 +83,16 @@ requests <- c(
   '{"op":"eval","id":60,"code":"mean(df$extra)","dataset":1}',
   '{"op":"eval","id":61,"code":"nrow(df)","dataset":4}',
   '{"op":"transform","id":62,"dataset":1,"op_name":"recode","params":{"var":"extra","pairs":[{"from":"0.7","new":"\\"sleepy\\""}]}}',
+  paste0('{"op":"save","id":63,"dataset":1,"path":',
+         jsonlite::toJSON(saved_xlsx, auto_unbox = TRUE), "}"),
+  paste0('{"op":"load_data","id":64,"path":',
+         jsonlite::toJSON(saved_xlsx, auto_unbox = TRUE), "}"),
+  '{"op":"eval","id":65,"code":"nrow(df)","dataset":5}',
+  paste0('{"op":"save","id":66,"dataset":1,"path":',
+         jsonlite::toJSON(saved_sav, auto_unbox = TRUE), "}"),
+  paste0('{"op":"load_data","id":67,"path":',
+         jsonlite::toJSON(saved_sav, auto_unbox = TRUE), "}"),
+  '{"op":"eval","id":68,"code":"nrow(df)","dataset":6}',
   '{"op":"shutdown"}'
 )
 
@@ -397,6 +413,35 @@ if (is.null(text_recode) || !identical(text_recode$status, "done")) {
 if (!grepl("the column is now text", text_recode$spoken_summary %||% "")) {
   fail(paste0("text recode summary wrong: ",
               text_recode$spoken_summary %||% "NULL"))
+}
+
+# save round trips: the edited sleep dataset (handle 1: 10 rows, 3 vars)
+# writes back out in both Excel and SPSS formats and reloads identically.
+for (id in c(63, 66)) {
+  saved <- by_id(id)
+  if (is.null(saved) || !identical(saved$status, "done")) {
+    fail(paste0("save request ", id, " did not complete"))
+  }
+  if (!grepl("^Saved ", saved$spoken_summary %||% "")) {
+    fail(paste0("save request ", id, " summary wrong: ",
+                saved$spoken_summary %||% "NULL"))
+  }
+}
+for (pair in list(c(64, 65), c(67, 68))) {
+  reloaded <- by_id(pair[1])
+  if (is.null(reloaded) || !identical(reloaded$status, "dataset")) {
+    fail(paste0("reload after save (request ", pair[1], ") failed"))
+  }
+  if (!identical(reloaded$dataset$n_rows, 10L) ||
+      !identical(reloaded$dataset$n_vars, 3L)) {
+    fail(paste0("saved round trip (request ", pair[1],
+                ") lost rows or columns"))
+  }
+  evaled <- by_id(pair[2])
+  if (is.null(evaled) || !grepl("^\\[1\\] 10", evaled$output %||% "")) {
+    fail(paste0("post-save eval (request ", pair[2], ") wrong: ",
+                evaled$output %||% "NULL"))
+  }
 }
 
 cat("GOLDEN TESTS PASSED:", length(parsed),
