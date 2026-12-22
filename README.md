@@ -93,6 +93,7 @@ Current release: v0.1.1 (Windows only)
 - [x] Import from CSV, TSV, Excel, and SPSS
 - [x] Multiple datasets per session
 - [x] Console with command history and spoken results
+- [x] Session copies: your file changes only when you save
 - [x] Results as navigable HTML tables
 - [ ] Graphs: plots rendered as navigable grids
 - [ ] User manual
