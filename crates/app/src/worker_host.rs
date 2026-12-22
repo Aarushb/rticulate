@@ -121,6 +121,29 @@ pub enum Cmd {
     },
     /// Write the active dataset's session copy back to its original file.
     SaveDataset,
+    RunPlot {
+        kind: PlotKind,
+        var: String,
+    },
+}
+
+/// The graph types the Plots submenu offers; each maps to a worker
+/// analysis that renders data-first tables plus a PNG.
+#[derive(Debug, Clone, Copy)]
+pub enum PlotKind {
+    Histogram,
+    Boxplot,
+    Barplot,
+}
+
+impl PlotKind {
+    pub fn analysis(&self) -> &'static str {
+        match self {
+            PlotKind::Histogram => "plot.histogram",
+            PlotKind::Boxplot => "plot.boxplot",
+            PlotKind::Barplot => "plot.barplot",
+        }
+    }
 }
 
 pub struct EngineHost {
@@ -470,6 +493,36 @@ fn engine_thread(spec: WorkerSpec, cmd_rx: Receiver<Cmd>, sink: Arc<Mutex<Vec<Ui
                                 ),
                             ),
                         },
+                        engine::protocol::ResponseStatus::Error { error } => {
+                            push(&sink, UiEvent::AnalysisFailed(error.message))
+                        }
+                        other => push(
+                            &sink,
+                            UiEvent::AnalysisFailed(format!("unexpected reply: {other:?}")),
+                        ),
+                    },
+                    Err(e) => push(&sink, UiEvent::AnalysisFailed(e.to_string())),
+                }
+            }
+            Cmd::RunPlot { kind, var } => {
+                let dataset = datasets.get(active).map(|(id, _)| *id).unwrap_or(0);
+                let resp = sup.request(engine::protocol::Request::Analyze {
+                    analysis: kind.analysis().into(),
+                    dataset,
+                    params: serde_json::json!({ "var": var }),
+                });
+                match resp {
+                    Ok(r) => match r.status {
+                        engine::protocol::ResponseStatus::Done {
+                            syntax, results, spoken_summary, ..
+                        } => push(
+                            &sink,
+                            UiEvent::AnalysisDone {
+                                syntax,
+                                summary: spoken_summary.unwrap_or_default(),
+                                blocks: results,
+                            },
+                        ),
                         engine::protocol::ResponseStatus::Error { error } => {
                             push(&sink, UiEvent::AnalysisFailed(error.message))
                         }

@@ -25,7 +25,7 @@ use wxdragon::prelude::*;
 use wxdragon::widgets::list_ctrl::{ListColumnFormat, ListCtrlStyle};
 use wxdragon::widgets::{CheckListBox, ListCtrl, WebView, WebViewBackend};
 
-use worker_host::{Cmd, EngineHost, TransformKind, UiEvent};
+use worker_host::{Cmd, EngineHost, PlotKind, TransformKind, UiEvent};
 
 const ID_OPEN: i32 = 3001;
 const ID_SAVE: i32 = 3026;
@@ -36,6 +36,9 @@ const ID_SORT: i32 = 3006;
 const ID_FILTER: i32 = 3007;
 const ID_COMPUTE: i32 = 3008;
 const ID_NEXT_PAGE: i32 = 3009;
+const ID_PLOT_HIST: i32 = 3027;
+const ID_PLOT_BOX: i32 = 3028;
+const ID_PLOT_BAR: i32 = 3029;
 const ID_VIEW_DATA: i32 = 3014;
 const ID_VIEW_VARS: i32 = 3015;
 const ID_VIEW_RESULTS: i32 = 3016;
@@ -120,6 +123,34 @@ fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+/// Minimal standard-alphabet base64 with padding, for embedding plot
+/// PNGs into the results HTML as data URIs (WebView2 blocks file://
+/// subresources on our blank page). One call site, so no dependency.
+fn base64_encode(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = u32::from(*chunk.get(1).unwrap_or(&0));
+        let b2 = u32::from(*chunk.get(2).unwrap_or(&0));
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[(n >> 18) as usize & 63] as char);
+        out.push(TABLE[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
 }
 
 /// Parse recode mapping lines ("old = new"), one pair per line; blank lines
@@ -370,11 +401,43 @@ fn blocks_to_html(
                     esc(text)
                 ));
             }
-            ResultBlock::Plot { title, .. } => {
-                html.push_str(&format!(
-                    "<p tabindex=\"-1\">[plot: {} — plot descriptions land in M5]</p>\n",
-                    esc(title)
-                ));
+                        ResultBlock::Plot {
+                title,
+                path,
+                description,
+                ..
+            } => {
+                let summary = description
+                    .get("summary")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(title);
+                match std::fs::read(path) {
+                    Ok(bytes) => {
+                        // Tables come first in the results; the visual is
+                        // embedded as a data URI (alt text = the spoken
+                        // summary) so sighted peers get the same figure.
+                        html.push_str("<figure tabindex=\"-1\">
+");
+                        html.push_str(&format!(
+                            "<img src=\"data:image/png;base64,{}\" alt=\"{}\" width=\"720\">
+",
+                            base64_encode(&bytes),
+                            esc(summary)
+                        ));
+                        html.push_str(&format!(
+                            "<figcaption>{}</figcaption>
+</figure>
+",
+                            esc(title)
+                        ));
+                    }
+                    Err(e) => html.push_str(&format!(
+                        "<p class=\"note-error\" tabindex=\"-1\">Plot image unavailable ({}): {}</p>
+",
+                        esc(path),
+                        esc(&e.to_string())
+                    )),
+                }
             }
         }
     }
@@ -716,6 +779,12 @@ fn main() {
                 "Predict a numeric variable from one or more predictors",
             )
             .build();
+        let graphs_menu = Menu::builder()
+            .append_item(ID_PLOT_HIST, "&Histogram...", "Plot the distribution of a numeric column")
+            .append_item(ID_PLOT_BOX, "&Boxplot...", "Plot the spread of a numeric column")
+            .append_item(ID_PLOT_BAR, "&Bar plot...", "Plot counts per category of a column")
+            .build();
+        stats_menu.append_submenu(graphs_menu, "&Plots", "Graphs with accessible tables");
         let data_menu = Menu::builder()
             .append_item(ID_SORT, "&Sort cases...", "Sort rows by a variable")
             .append_item(ID_FILTER, "&Filter cases...", "Keep only rows matching a condition")
@@ -1768,6 +1837,175 @@ fn main() {
                     view_line(&state_open, sel.max(0) as usize),
                 );
             }
+            ID_PLOT_HIST => {
+                // Histogram: numeric column.
+                let Some(info) = state_open.dataset.lock().ok().and_then(|g| g.clone())
+                else {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                };
+                let dialog = Dialog::builder(&frame, "Histogram").with_size(420, 200).build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+                let var_label =
+                    StaticText::builder(&dialog).with_label("Variable (numeric):").build();
+                let var = ComboBox::builder(&dialog).build();
+                for v in &info.variables {
+                    if v.var_type == "numeric" || v.var_type == "integer" {
+                        var.append(&v.name);
+                    }
+                }
+                var.set_selection(0);
+                let hint = StaticText::builder(&dialog).with_label("").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Plot");
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let var_c = var.clone();
+                let var_f = var.clone();
+                let hint_c = hint.clone();
+                ok.on_click(move |_| {
+                    let var_name = var_c.get_value();
+                    if var_name.is_empty() {
+                        refuse_dialog(
+                            &state_run,
+                            &hint_c,
+                            &var_f,
+                            "Choose a numeric variable to plot.",
+                        );
+                        return;
+                    }
+                    state_run.host.send(Cmd::RunPlot {
+                        kind: PlotKind::Histogram,
+                        var: var_name,
+                    });
+                    dialog_ok.end_modal(5100);
+                });
+                {
+                    let d = dialog.clone();
+                    cancel.on_click(move |_| d.end_modal(5101));
+                }
+                s.add(&var_label, 0, SizerFlag::All, 4);
+                s.add(&var, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
+                let buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                buttons.add(&ok, 0, SizerFlag::All, 4);
+                buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+
+            ID_PLOT_BOX => {
+                // Boxplot: numeric column.
+                let Some(info) = state_open.dataset.lock().ok().and_then(|g| g.clone())
+                else {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                };
+                let dialog = Dialog::builder(&frame, "Boxplot").with_size(420, 200).build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+                let var_label =
+                    StaticText::builder(&dialog).with_label("Variable (numeric):").build();
+                let var = ComboBox::builder(&dialog).build();
+                for v in &info.variables {
+                    if v.var_type == "numeric" || v.var_type == "integer" {
+                        var.append(&v.name);
+                    }
+                }
+                var.set_selection(0);
+                let hint = StaticText::builder(&dialog).with_label("").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Plot");
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let var_c = var.clone();
+                let var_f = var.clone();
+                let hint_c = hint.clone();
+                ok.on_click(move |_| {
+                    let var_name = var_c.get_value();
+                    if var_name.is_empty() {
+                        refuse_dialog(
+                            &state_run,
+                            &hint_c,
+                            &var_f,
+                            "Choose a numeric variable to plot.",
+                        );
+                        return;
+                    }
+                    state_run.host.send(Cmd::RunPlot {
+                        kind: PlotKind::Boxplot,
+                        var: var_name,
+                    });
+                    dialog_ok.end_modal(5100);
+                });
+                {
+                    let d = dialog.clone();
+                    cancel.on_click(move |_| d.end_modal(5101));
+                }
+                s.add(&var_label, 0, SizerFlag::All, 4);
+                s.add(&var, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
+                let buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                buttons.add(&ok, 0, SizerFlag::All, 4);
+                buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+
+            ID_PLOT_BAR => {
+                // Bar plot: any column.
+                let Some(info) = state_open.dataset.lock().ok().and_then(|g| g.clone())
+                else {
+                    frame.set_status_text("Open a data file first (File > Open data).", 0);
+                    return;
+                };
+                let dialog = Dialog::builder(&frame, "Bar plot").with_size(420, 200).build();
+                let s = BoxSizer::builder(Orientation::Vertical).build();
+                let var_label =
+                    StaticText::builder(&dialog).with_label("Variable:").build();
+                let var = ComboBox::builder(&dialog).build();
+                for v in &info.variables {
+                    var.append(&v.name);
+                }
+                var.set_selection(0);
+                let hint = StaticText::builder(&dialog).with_label("").build();
+                let (ok, cancel) = ok_cancel_buttons(&dialog, "Plot");
+                let dialog_ok = dialog.clone();
+                let state_run = Arc::clone(&state_open);
+                let var_c = var.clone();
+                let var_f = var.clone();
+                let hint_c = hint.clone();
+                ok.on_click(move |_| {
+                    let var_name = var_c.get_value();
+                    if var_name.is_empty() {
+                        refuse_dialog(
+                            &state_run,
+                            &hint_c,
+                            &var_f,
+                            "Choose a variable to plot.",
+                        );
+                        return;
+                    }
+                    state_run.host.send(Cmd::RunPlot {
+                        kind: PlotKind::Barplot,
+                        var: var_name,
+                    });
+                    dialog_ok.end_modal(5100);
+                });
+                {
+                    let d = dialog.clone();
+                    cancel.on_click(move |_| d.end_modal(5101));
+                }
+                s.add(&var_label, 0, SizerFlag::All, 4);
+                s.add(&var, 0, SizerFlag::Expand | SizerFlag::All, 4);
+                s.add(&hint, 0, SizerFlag::Expand | SizerFlag::All, 2);
+                let buttons = BoxSizer::builder(Orientation::Horizontal).build();
+                buttons.add(&ok, 0, SizerFlag::All, 4);
+                buttons.add(&cancel, 0, SizerFlag::All, 4);
+                s.add_sizer(&buttons, 0, SizerFlag::AlignCenterHorizontal, 0);
+                dialog.set_sizer(s, true);
+                dialog.show_modal();
+            }
+
             ID_RECODE => {
                 let Some(info) = state_open.dataset.lock().ok().and_then(|g| g.clone())
                 else {
@@ -2434,5 +2672,19 @@ mod tests {
             parse_recode_pairs("a = b = c"),
             vec![("a".to_string(), "b = c".to_string())]
         );
+    }
+}
+
+#[cfg(test)]
+mod base64_tests {
+    use super::base64_encode;
+
+    #[test]
+    fn encodes_rfc4648_vectors() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
     }
 }
